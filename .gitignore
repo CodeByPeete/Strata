@@ -1,0 +1,9 @@
+/build*/
+/out/
+/.cache/
+/.codex/
+*.user
+.DS_Store
+imgui.ini
+/Exports/
+__pycache__/

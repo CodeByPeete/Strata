@@ -1,0 +1,5 @@
+{
+  "Name": "Solar orb",
+  "Transform": { "Scale": [0.46, 0.46, 0.46] },
+  "Mesh": { "Source": "Sphere", "Color": [0.96, 0.32, 0.04], "Metallic": 0.3, "Roughness": 0.22 }
+}
