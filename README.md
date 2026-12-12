@@ -1,8 +1,10 @@
 # Strata
 
-**[View the interactive presentation](https://codebypeete.github.io/Strata/)** · [Download the PDF](https://codebypeete.github.io/Strata/Strata.pdf) · [Offline files](Docs/Presentation/)
+**[Download Strata for Windows x64](https://github.com/CodeByPeete/Strata/releases/latest/download/Strata-Windows-x64.zip)** · [Interactive presentation](https://codebypeete.github.io/Strata/) · [PDF](https://codebypeete.github.io/Strata/Strata.pdf) · [Offline slides](Docs/Presentation/)
 
-Strata is a C++20 3D game engine with a desktop editor, a separate player and command-line authoring. Version 0.2 adds four complete, editable games alongside Skywatch Observatory. Open **Games** or press **Ctrl+O** and choose **Play**. Press **Esc** to stop and **F11** to expand the view.
+On Windows, choose **Extract All**, then double-click **StrataEditor.exe** in the extracted folder. Press **Ctrl+O** and click **Play** on any game. You need a Vulkan 1.3 graphics driver, but no SDK, compiler or installer.
+
+Strata is a C++20 3D game engine with a desktop editor, a separate player and command-line authoring. Version 0.2 adds four complete, editable games alongside Skywatch Observatory. Press **Esc** to stop and **F11** to expand the view.
 
 ![Strata game library showing four projects](Docs/Games.png)
 
@@ -54,7 +56,7 @@ The repository includes the engine, desktop editor, standalone player, Skywatch 
 
 ## Run a prebuilt package
 
-Extract the entire archive and run `./StrataEditor` from its directory. The editor loads the adjacent `Sandbox` and uses its files for saves. `./StrataPlayer` runs the same game directly. For a game export, launch `./Game` in the exported folder. Keep the executable, project, compiled shaders, fonts and licenses together. A graphics driver and Vulkan loader supporting Vulkan 1.3 are required.
+Extract the entire archive. Open **StrataEditor.exe** on Windows or run `./StrataEditor` on Linux. The editor loads the adjacent `Sandbox` and uses its files for saves. Open **StrataPlayer.exe** or `./StrataPlayer` to play Skywatch Observatory directly. For an exported game, launch **Game.exe** or `./Game` in its folder. Keep the executable, project, compiled shaders, fonts and licenses together. A graphics driver and Vulkan loader supporting Vulkan 1.3 are required.
 
 ## Build from source
 
@@ -108,6 +110,8 @@ cmake --install build --prefix out/Strata --config Release
 
 For a player-only build pass `-DSTRATA_EDITOR=OFF -DBUILD_TESTING=OFF` to a separate build directory. The [test scene](Sandbox/Scenes/Observatory.scene.json) covers all component types, imported materials, lighting, playback and gameplay. Its [script](Sandbox/Scripts/Showcase.lua) exercises the Lua API. Tests run winning and reset paths through the four games, compare editor and exported player state, exercise ENet on loopback and validate offline audio. The Vulkan suite replays each game to its library cover and compares pixels with tolerance for driver differences.
 
-The Linux test matrix includes Ubuntu 24.04 and the development host. Windows and macOS have build configurations and CI jobs, with native verification outstanding. Upstream [NVRHI](https://github.com/NVIDIA-RTX/NVRHI) lists Windows and Linux as supported platforms. Physical audio devices, broad driver compatibility, and long-duration workloads need release testing.
+The [Windows x64 release build](https://github.com/CodeByPeete/Strata/actions/runs/48934786320/job/150505366465) passed 52 tests using software Vulkan, including editor and player window tests. CI also extracted the ZIP, checked the editor and rendered each game after 120 simulation ticks. The software driver is only for CI and is not included in the ZIP.
+
+The Linux test matrix includes Ubuntu 24.04 and the development host. Native macOS verification is outstanding. Upstream [NVRHI](https://github.com/NVIDIA-RTX/NVRHI) lists Windows and Linux as supported platforms. Physical audio devices, broad driver compatibility, and long-duration workloads need release testing.
 
 Third-party notices ship under `Licenses` and `EditorAssets` in installed builds. See [sample credits](Sandbox/Credits.md) for the island assets and the Poly Haven environment.
