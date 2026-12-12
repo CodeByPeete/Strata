@@ -35,5 +35,5 @@ Get-Item $manifest, "$driver/x64/vulkan_lvp.dll"
 # Register the verified driver only on this disposable VM, not on players' PCs.
 reg.exe add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v $manifest /t REG_DWORD /d 0 /f
 if ($LASTEXITCODE -ne 0) { throw 'Vulkan driver registration failed' }
-& "$sdk/Bin/vulkaninfo.exe" --summary
+& "$sdk/Bin/vulkaninfoSDK.exe" --summary
 if ($LASTEXITCODE -ne 0) { throw 'No working Vulkan device on the Windows runner' }
