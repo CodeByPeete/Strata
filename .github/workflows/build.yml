@@ -17,8 +17,29 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3 xorg-dev glslc libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers xvfb xauth
-      - name: Install Vulkan SDK
-        if: runner.os != 'Linux'
+      - name: Install the Windows x64 Vulkan SDK
+        if: runner.os == 'Windows'
+        timeout-minutes: 6
+        shell: pwsh
+        env:
+          SDK_VERSION: 1.4.363.1
+          SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'VulkanSDK.exe'
+          $sdk = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
+          $version = $env:SDK_VERSION
+          curl.exe --fail --location --retry 2 --max-time 120 --silent --show-error --output $installer "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $installer).Hash -ne $env:SDK_SHA256) {
+            throw 'Vulkan SDK download failed verification'
+          }
+          # The SDK is a multi-component installer. Extracting it as a 7-Zip
+          # archive can leave the tools present but omit the loader import library.
+          & $installer --root $sdk --accept-licenses --default-answer --confirm-command install
+          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK installer failed: $LASTEXITCODE" }
+          Get-Item "$sdk/Lib/vulkan-1.lib", "$sdk/Bin/glslc.exe"
+          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+      - name: Install macOS Vulkan SDK
+        if: runner.os == 'macOS'
         uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff
         with:
           version: latest
@@ -38,9 +59,31 @@ jobs:
       - name: Stage native distribution
         run: cmake --install build --prefix out --config Release
       - name: Verify installed editor and player
+        shell: bash
         run: |
           ./out/StrataEditor --check --export Published
           ./Published/Game --simulate 120
+      - name: Package and test the Windows download
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $zip = 'Strata-Windows-x64.zip'
+          Compress-Archive -Path out/* -DestinationPath $zip
+          $install = Join-Path $env:RUNNER_TEMP 'Strata Windows'
+          Expand-Archive $zip -DestinationPath $install
+          & "$install/StrataEditor.exe" --check
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged editor failed validation' }
+          foreach ($game in Get-ChildItem "$install/Games" -Directory) {
+            & "$install/StrataPlayer.exe" --project $game.FullName --simulate 120
+            if ($LASTEXITCODE -ne 0) { throw "Failed to simulate $game" }
+          }
+      - name: Upload the tested Windows ZIP
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: Strata-Windows-x64.zip
+          archive: false
+          if-no-files-found: error
 
   sanitizers:
     runs-on: ubuntu-24.04
