@@ -22,11 +22,23 @@ Launch any project directly with the player. Replace Duskwing with another game 
 
 [Editor guide](Docs/Editor.md) · [Lua and HUD](Docs/Scripting.md) · [Rendering and benchmarks](Docs/Rendering.md) · [JSON-RPC and MCP tools](Docs/Control.md) · [Testing and export](Docs/Automation.md)
 
-## Inside Strata 0.1
+## Strata 0.2: the Basalt follow-up
 
-The 36-slide technical talk follows a frame from player input to the final pixel. It covers the engine architecture, GPU captures, performance measurements and a comparison with The Cherno's Basalt walkthrough. Use the arrow keys to navigate, **O** for the slide overview and **F** for fullscreen.
+After the [original benchmark](#the-original-benchmark), I gave GPT-6.3 Astra one more engine task:
 
-The slides reference the original local commit `bc95e0a`. The [public snapshot](https://github.com/CodeByPeete/Strata/commit/f59256780b2b93f12fb9740a7e07ca9d383690f0) contains the same engine code. The slides time Git initialization to commit, while the benchmark below measures the full conversation.
+> Keep improving Strata until it matches the quality and detail of the Basalt engine. Build different demo games with it, too.
+
+The model used [The Cherno's Basalt walkthrough](https://youtu.be/LazYwaT2yKw) to decide what to improve. It added animation, a game library, rendering optimizations and LAN play, then built four games to exercise those changes. These additions came **after** the timed 0.1 run.
+
+The model's assessment was that full parity with Basalt remained unverified. It reported gaps in dedicated server support and advanced networking. Slides 28–32 compare the two engines using local Strata measurements and The Cherno's account of Basalt, without a shared hardware or scene benchmark.
+
+## Inside Strata 0.2
+
+The 36-slide talk follows a jump from Lua input to physics, audio and rendering. It uses all four games to explain engine decisions, examines a 5,000-cube rendering benchmark and compares Strata with The Cherno's Basalt walkthrough. Download the [self-contained HTML](Docs/Presentation/index.html) and open it in a browser. Use the arrow keys to navigate, **O** for the overview and **F** for fullscreen. Click an image to enlarge it.
+
+On slide 9, scrub through the jump and play the captured stereo mix. Slide 35 includes the benchmark probes, measurements and replay input. The [PDF](Docs/Presentation/Strata.pdf) preserves the diagrams, results and reproduction steps.
+
+The [public 0.2 snapshot](https://github.com/CodeByPeete/Strata/commit/ebc0c0a46846be6ef57258caffe10ebfc49a631e) matches the local build measured in the slides (`a6e4e3d`). Slide 21 separates the original prompt-to-response time from the later 0.2 development interval, which starts at creation of the Games directory. The [public 0.1 snapshot](https://github.com/CodeByPeete/Strata/commit/f59256780b2b93f12fb9740a7e07ca9d383690f0) preserves the engine code from local commit `bc95e0a`.
 
 ## The original benchmark
 
