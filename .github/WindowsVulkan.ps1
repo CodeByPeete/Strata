@@ -1,4 +1,7 @@
 $ErrorActionPreference = 'Stop'
+if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
+    throw 'Only run this setup on a disposable GitHub-hosted Windows runner.'
+}
 
 function Get-VerifiedDownload($Url, $Path, $Sha256) {
     curl.exe --fail --location --retry 2 --max-time 120 --silent --show-error --output $Path $Url
@@ -28,4 +31,9 @@ Get-VerifiedDownload "https://github.com/pal1000/mesa-dist-win/releases/download
 if ($LASTEXITCODE -ne 0) { throw "Mesa extraction failed: $LASTEXITCODE" }
 $manifest = Join-Path $driver 'x64/lvp_icd.x86_64.json'
 Get-Item $manifest, "$driver/x64/vulkan_lvp.dll"
-"VK_DRIVER_FILES=$manifest" >> $env:GITHUB_ENV
+# The Windows loader ignores VK_DRIVER_FILES in elevated runner processes.
+# Register the verified driver only on this disposable VM, not on players' PCs.
+reg.exe add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v $manifest /t REG_DWORD /d 0 /f
+if ($LASTEXITCODE -ne 0) { throw 'Vulkan driver registration failed' }
+& "$sdk/Bin/vulkaninfo.exe" --summary
+if ($LASTEXITCODE -ne 0) { throw 'No working Vulkan device on the Windows runner' }

@@ -29,7 +29,10 @@ jobs:
           version: latest
           cache: true
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTRATA_GPU_TESTS=${{ runner.os != 'macOS' && 'ON' || 'OFF' }} -DSTRATA_WINDOW_TESTS=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
+        env:
+          GRAPHICS_TESTS: ${{ runner.os != 'macOS' && 'ON' || 'OFF' }}
+        shell: bash
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTRATA_GPU_TESTS="$GRAPHICS_TESTS" -DSTRATA_WINDOW_TESTS="$GRAPHICS_TESTS"
       - name: Compile
         run: cmake --build build --config Release --parallel 3
       - name: Run unit tests and desktop integration tests
@@ -37,7 +40,7 @@ jobs:
         run: |
           VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation xvfb-run -a -s "-screen 0 1680x1050x24" ctest --test-dir build -C Release --output-on-failure --timeout 120
           if grep -E 'VUID-|Validation Error|SYNC-HAZARD' build/Testing/Temporary/LastTest.log; then exit 1; fi
-      - name: Run desktop tests without a display
+      - name: Run native desktop tests
         if: runner.os != 'Linux'
         run: ctest --test-dir build -C Release --output-on-failure --timeout 120
       - name: Stage native distribution
