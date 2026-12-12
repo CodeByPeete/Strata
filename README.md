@@ -1,8 +1,16 @@
 # Strata
 
+**[View the interactive presentation](https://codebypeete.github.io/Strata/)** · [Download the PDF](https://codebypeete.github.io/Strata/Strata.pdf) · [Offline files](Docs/Presentation/)
+
 Strata is a C++20 3D game engine with a desktop editor, a separate player, and command-line authoring. Open **Skywatch Observatory**, press **Play**, and steer the solar orb with **WASD**. **Space** jumps, **R** resets and **Esc** returns to the authored scene.
 
 ![Strata editor with the Skywatch Observatory scene](Docs/Editor.png)
+
+## Inside Strata
+
+The 36-slide technical talk follows a frame from player input to the final pixel. It covers the engine architecture, GPU captures, performance measurements and a comparison with The Cherno's Basalt walkthrough. Use the arrow keys to navigate, **O** for the slide overview and **F** for fullscreen.
+
+The slides reference the original local commit `bc95e0a`. The [public snapshot](https://github.com/CodeByPeete/Strata/commit/f59256780b2b93f12fb9740a7e07ca9d383690f0) contains the same engine code. The slides time Git initialization to commit, while the benchmark below measures the full conversation.
 
 ## The benchmark
 
