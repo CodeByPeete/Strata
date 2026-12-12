@@ -17,27 +17,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y python3 xorg-dev glslc libvulkan-dev vulkan-validationlayers mesa-vulkan-drivers xvfb xauth
-      - name: Install the Windows x64 Vulkan SDK
+      - name: Install Windows Vulkan SDK and software driver
         if: runner.os == 'Windows'
-        timeout-minutes: 6
+        timeout-minutes: 8
         shell: pwsh
-        env:
-          SDK_VERSION: 1.4.363.1
-          SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
-        run: |
-          $installer = Join-Path $env:RUNNER_TEMP 'VulkanSDK.exe'
-          $sdk = Join-Path $env:RUNNER_TEMP 'VulkanSDK'
-          $version = $env:SDK_VERSION
-          curl.exe --fail --location --retry 2 --max-time 120 --silent --show-error --output $installer "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $installer).Hash -ne $env:SDK_SHA256) {
-            throw 'Vulkan SDK download failed verification'
-          }
-          # The SDK is a multi-component installer. Extracting it as a 7-Zip
-          # archive can leave the tools present but omit the loader import library.
-          & $installer --root $sdk --accept-licenses --default-answer --confirm-command install
-          if ($LASTEXITCODE -ne 0) { throw "Vulkan SDK installer failed: $LASTEXITCODE" }
-          Get-Item "$sdk/Lib/vulkan-1.lib", "$sdk/Bin/glslc.exe"
-          "VULKAN_SDK=$sdk" >> $env:GITHUB_ENV
+        run: ./.github/WindowsVulkan.ps1
       - name: Install macOS Vulkan SDK
         if: runner.os == 'macOS'
         uses: humbletim/install-vulkan-sdk@30ba978f977e81b72d091fc8888feb1fb26f9aff
@@ -45,7 +29,7 @@ jobs:
           version: latest
           cache: true
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTRATA_GPU_TESTS=${{ runner.os == 'Linux' && 'ON' || 'OFF' }} -DSTRATA_WINDOW_TESTS=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSTRATA_GPU_TESTS=${{ runner.os != 'macOS' && 'ON' || 'OFF' }} -DSTRATA_WINDOW_TESTS=${{ runner.os == 'Linux' && 'ON' || 'OFF' }}
       - name: Compile
         run: cmake --build build --config Release --parallel 3
       - name: Run unit tests and desktop integration tests
@@ -53,7 +37,7 @@ jobs:
         run: |
           VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation xvfb-run -a -s "-screen 0 1680x1050x24" ctest --test-dir build -C Release --output-on-failure --timeout 120
           if grep -E 'VUID-|Validation Error|SYNC-HAZARD' build/Testing/Temporary/LastTest.log; then exit 1; fi
-      - name: Run headless tests
+      - name: Run desktop tests without a display
         if: runner.os != 'Linux'
         run: ctest --test-dir build -C Release --output-on-failure --timeout 120
       - name: Stage native distribution
@@ -74,7 +58,7 @@ jobs:
           & "$install/StrataEditor.exe" --check
           if ($LASTEXITCODE -ne 0) { throw 'Packaged editor failed validation' }
           foreach ($game in Get-ChildItem "$install/Games" -Directory) {
-            & "$install/StrataPlayer.exe" --project $game.FullName --simulate 120
+            & "$install/StrataPlayer.exe" --project $game.FullName --simulate 120 --width 544 --height 306 --render "$install/$($game.Name).png" > $null
             if ($LASTEXITCODE -ne 0) { throw "Failed to simulate $game" }
           }
       - name: Upload the tested Windows ZIP

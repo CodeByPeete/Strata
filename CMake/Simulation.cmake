@@ -12,6 +12,11 @@ FetchContent_Declare(miniaudio
     URL_HASH SHA256=1062155cc5882b55c48cb37f57a4dc783669e83ae0838535c62b206eeb1587a6
     SOURCE_SUBDIR extras/unused)
 FetchContent_MakeAvailable(reactphysics3d lua miniaudio)
+if(MSVC)
+    # ReactPhysics3D 0.10.2 uses system_clock in its public DefaultLogger.h
+    # without including <chrono>. MSVC does not pull it in via <mutex>.
+    target_compile_options(reactphysics3d PUBLIC /FIchrono)
+endif()
 
 # Build the embedded language without its command line tools, debug, I/O or OS libraries.
 # Compiling Lua as C++ makes its error paths unwind C++ objects in native callbacks.
