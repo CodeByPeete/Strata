@@ -20,12 +20,15 @@ namespace Strata
 		PhysicsWorld& Physics;
 		std::set<int> Held;
 		std::set<int> Pressed;
+		bool Connected = false;
+		std::map<EntityID, bool> SoundChanges;
+		bool PhysicsPaused = false;
 	};
 
 	class ScriptInstance
 	{
 	public:
-		ScriptInstance(ScriptContext& context, const std::string& source);
+		ScriptInstance(ScriptContext& context, const std::string& source, EntityID id, uint32_t seed);
 		// Lua's allocator stores the address of m_Bytes.
 		ScriptInstance(const ScriptInstance&) = delete;
 		ScriptInstance& operator=(const ScriptInstance&) = delete;

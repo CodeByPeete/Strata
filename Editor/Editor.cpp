@@ -71,6 +71,7 @@ namespace Strata
 					{ "Wheel", "Dolly toward the focus point" },
 					{ "Q / W / E / R", "Select, translate, rotate, scale" },
 					{ "Ctrl + drag", "Snap to 0.5 units, 15 degrees or 10% scale" },
+					{ "Ctrl + O / F3", "Game library / frame profiler" },
 					{ "F / Home", "Frame selection / return to the game camera" },
 					{ "Ctrl + D / Delete", "Duplicate / remove selection" },
 					{ "Ctrl + Z / Ctrl + Y", "Undo / redo" },
@@ -110,12 +111,23 @@ namespace Strata
 		OnReloaded(scene);
 	}
 
+	void Editor::OpenProject(const std::filesystem::path& root, const Scene& scene)
+	{
+		m_ProjectRoot = root;
+		m_EntityFilter.clear();
+		m_AssetFilter.clear();
+		m_Messages.clear();
+		m_PrePlaySelection = 0;
+		m_WasPlaying = false;
+		Status.clear();
+		OnReloaded(scene);
+	}
+
 	void Editor::OnReloaded(const Scene& scene)
 	{
 		Camera = ViewCamera::FromScene(scene);
-		m_Undo.clear();
-		m_Redo.clear();
-		m_Revision = m_SavedRevision = 0;
+		m_History = {};
+		m_Collapsed.clear();
 		m_Selection = 0;
 		for (auto& [id, entity] : scene.Entities)
 		{
@@ -137,7 +149,7 @@ namespace Strata
 
 	void Editor::OnSaved()
 	{
-		m_SavedRevision = m_Revision;
+		m_History.MarkSaved();
 		m_Editing = false;
 	}
 
@@ -145,24 +157,8 @@ namespace Strata
 	{
 		if (continuous && m_Editing)
 			return;
-		if (m_Undo.size() >= 64)
-			m_Undo.pop_front();
-		m_Undo.push_back({ scene, m_Selection, m_Revision });
-		m_Redo.clear();
-		m_Revision = m_NextRevision++;
+		m_History.Record(scene, m_Selection);
 		m_Editing = continuous;
-	}
-
-	void Editor::Restore(Scene& scene, std::deque<Snapshot>& from, std::deque<Snapshot>& to)
-	{
-		if (from.empty())
-			return;
-		to.push_back({ std::move(scene), m_Selection, m_Revision });
-		scene = std::move(from.back().Content);
-		m_Selection = from.back().Selection;
-		m_Revision = from.back().Revision;
-		from.pop_back();
-		m_Editing = false;
 	}
 
 	void Editor::HandleShortcuts(Scene& scene, bool playing)
@@ -170,6 +166,8 @@ namespace Strata
 		auto& io = ImGui::GetIO();
 		if (io.WantTextInput || ImGui::IsAnyItemActive() || ImGuizmo::IsUsing() || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
 			return;
+		if (ImGui::IsKeyPressed(ImGuiKey_F3, false))
+			m_ShowProfiler = !m_ShowProfiler;
 		if (ImGui::IsKeyPressed(ImGuiKey_F11, false))
 			m_FullViewport = !m_FullViewport;
 		if (playing)
@@ -181,14 +179,16 @@ namespace Strata
 
 		if (io.KeyCtrl || io.KeySuper)
 		{
+			if (ImGui::IsKeyPressed(ImGuiKey_O, false))
+				m_ShowLibrary = true;
 			if (ImGui::IsKeyPressed(ImGuiKey_S, false))
 				SaveRequested = true;
 			if (ImGui::IsKeyPressed(ImGuiKey_D, false))
 				Duplicate(scene);
 			if (ImGui::IsKeyPressed(ImGuiKey_Z) && !io.KeyShift)
-				Restore(scene, m_Undo, m_Redo);
+				m_History.Undo(scene, m_Selection);
 			if (ImGui::IsKeyPressed(ImGuiKey_Y) || (io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_Z)))
-				Restore(scene, m_Redo, m_Undo);
+				m_History.Redo(scene, m_Selection);
 			return;
 		}
 
@@ -197,7 +197,7 @@ namespace Strata
 		if (ImGui::IsKeyPressed(ImGuiKey_Home))
 			Camera = ViewCamera::FromScene(scene);
 		if (ImGui::IsKeyPressed(ImGuiKey_F) && scene.Find(m_Selection))
-			Frame(*scene.Find(m_Selection));
+			Frame(scene, *scene.Find(m_Selection));
 		if (ImGui::IsKeyPressed(ImGuiKey_Q)) m_Tool = Tool::Select;
 		if (ImGui::IsKeyPressed(ImGuiKey_W)) m_Tool = Tool::Translate;
 		if (ImGui::IsKeyPressed(ImGuiKey_E)) m_Tool = Tool::Rotate;
@@ -233,6 +233,7 @@ namespace Strata
 		if (menu("File"))
 		{
 			ImGui::BeginDisabled(playing);
+			if (ImGui::MenuItem("Game library", "Ctrl+O")) m_ShowLibrary = true;
 			if (ImGui::MenuItem("Save scene", "Ctrl+S")) SaveRequested = true;
 			if (ImGui::MenuItem("Reload scene")) (IsDirty() ? m_ConfirmReload : ReloadRequested) = true;
 			if (ImGui::MenuItem("Export game")) ExportRequested = true;
@@ -244,8 +245,8 @@ namespace Strata
 		if (menu("Edit"))
 		{
 			ImGui::BeginDisabled(playing);
-			if (ImGui::MenuItem("Undo", "Ctrl+Z", false, !m_Undo.empty())) Restore(scene, m_Undo, m_Redo);
-			if (ImGui::MenuItem("Redo", "Ctrl+Y", false, !m_Redo.empty())) Restore(scene, m_Redo, m_Undo);
+			if (ImGui::MenuItem("Undo", "Ctrl+Z", false, m_History.CanUndo())) m_History.Undo(scene, m_Selection);
+			if (ImGui::MenuItem("Redo", "Ctrl+Y", false, m_History.CanRedo())) m_History.Redo(scene, m_Selection);
 			ImGui::Separator();
 			if (ImGui::MenuItem("Duplicate", "Ctrl+D", false, m_Selection != 0)) Duplicate(scene);
 			if (ImGui::MenuItem("Delete", "Del", false, m_Selection != 0)) Delete(scene);
@@ -255,13 +256,22 @@ namespace Strata
 		if (menu("View"))
 		{
 			ImGui::MenuItem("Expand viewport", "F11", &m_FullViewport);
+			ImGui::MenuItem("Frame profiler", "F3", &m_ShowProfiler);
 			ImGui::MenuItem("Ground grid", nullptr, &m_Grid);
 			if (ImGui::MenuItem("Frame selected", "F", false, scene.Find(m_Selection) && !playing))
-				Frame(*scene.Find(m_Selection));
+				Frame(scene, *scene.Find(m_Selection));
 			if (ImGui::MenuItem("Reset camera", "Home")) Camera = ViewCamera::FromScene(scene);
 			if (ImGui::MenuItem("Controls")) m_ShowHelp = true;
 			ImGui::EndPopup();
 		}
+
+		if (width >= 970)
+		{
+			ImGui::SetCursorPos({ x + 3, 11 });
+			if (UI::Action(Icons::FolderOpen, "Games", false, 105))
+				m_ShowLibrary = true;
+		}
+		DrawLibrary(playing);
 
 		ImGui::SetCursorPos({ std::max(x + 4, std::floor(width / 2 - 60)), 11 });
 		if (UI::Action(playing ? Icons::Stop : Icons::Play, playing ? "Stop" : "Play", true, 80))
@@ -272,6 +282,13 @@ namespace Strata
 		if (UI::Button(Icons::Pause, Paused ? "Resume simulation" : "Pause simulation", Paused, { 32, 30 }))
 			PauseRequested = true;
 		ImGui::EndDisabled();
+
+		if (playing && Paused && width > 820)
+		{
+			ImGui::SameLine(0, 4);
+			if (UI::Button("Step", "Advance by one simulation tick", false, { 56, 30 }))
+				StepRequested = true;
+		}
 
 		ImGui::SetCursorPos({ width - 193, 11 });
 		if (UI::Button(Icons::Question, "Controls"))
@@ -374,5 +391,6 @@ namespace Strata
 		BeginPanel("Status", { 0, height - 26 }, { width, 26 }, UI::Panel);
 		DrawStatus(playing);
 		ImGui::End();
+		DrawProfiler(dt);
 	}
 }

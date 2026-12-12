@@ -2,6 +2,8 @@
 
 Use `StrataEditor` in the installed directory, or `build/bin/StrataEditor` after building. Commands below work without a display. Only `--render` needs a Vulkan device. All input paths after `--scene` and component asset paths resolve against the project root. Other command arguments use the caller's working directory. Successful commands exit with code 0. Errors and Lua `print` output go to stderr.
 
+For a persistent session use the [JSON-RPC and MCP tools](Control.md) to edit, undo, step a game, capture a frame and inspect HUD text without restarting the editor.
+
 ## Create and edit
 
 ```sh
@@ -9,7 +11,7 @@ Use `StrataEditor` in the installed directory, or `build/bin/StrataEditor` after
 ./build/bin/StrataEditor --project Jump --inspect > before.json
 ```
 
-A project is a directory containing `Game.json` with a `Scene` path. A version 1 scene has a name, optional environment and an array of entities. Each entity has a unique positive integer `ID` below 4294967295, a nonempty `Name`, a transform and optional components. Missing transform fields default to position and rotation zero, scale one. Omit optional components to remove them. A prefab uses one entity object without its ID. Use the [sample](../Sandbox/Scenes/Observatory.scene.json) and [component fields](Scripting.md) as references.
+A project is a directory containing `Game.json` with a `Scene` path. A version 1 scene has a name, optional environment and an array of entities. Each entity has a unique positive integer `ID` below 4294967295, a nonempty `Name`, a transform and optional components. Missing transform fields default to position and rotation zero, scale one. Omit optional components to remove them. Each optional `Parent` is a stable entity ID. Zero or omission makes a root. Children use local transforms. Keep rigid bodies on roots. A prefab uses an entity object without ID or Parent and may contain a `Children` array of nested prefab objects. The loader assigns fresh IDs and validates the whole tree before inserting any nodes. Use the [sample](../Sandbox/Scenes/Observatory.scene.json) and [component fields](Scripting.md) as references.
 
 Write Lua files and assets into the project. Scripts use snake_case. Scene fields use PascalCase, such as `PlayOnStart` and `RigidBody`. Primitive meshes use absolute material controls. Imported meshes multiply the authored glTF base color, roughness and metallic factors by their component values, defaulting to neutral multipliers. Emission is additive.
 
@@ -40,7 +42,7 @@ Write Lua files and assets into the project. Scripts use snake_case. Scene field
 
 ## Replay input
 
-`--simulate N` runs exactly N fixed ticks in a fresh session with offline audio and emits the final scene. The simulation never writes back its runtime state. An optional `--input` file supplies events in ascending tick order. Ticks start at zero and the event is delivered before that tick's update. Use GLFW integer key codes. This example holds D for 30 ticks and taps Space.
+`--simulate N` runs exactly N fixed ticks in a fresh session with offline audio and emits the final scene. The simulation never writes back its runtime state. Set `--seed 73` to choose a repeatable stream for each Lua instance. Replay the same scene, input file and seed together. An optional `--input` file supplies events in ascending tick order. Ticks start at zero and the event is delivered before that tick's update. Use GLFW integer key codes. This example holds D for 30 ticks and taps Space.
 
 ```json
 [
@@ -56,6 +58,16 @@ Write Lua files and assets into the project. Scripts use snake_case. Scene field
 ```
 
 Use `--frames N --mute` without other headless commands to run a bounded desktop smoke test. These are rendered frames at real wall-clock intervals. Use `--simulate` for repeatable test inputs.
+
+## Capture the mix
+
+The editor and standalone player can stream a simulation to a stereo PCM WAV file. The output contains 800 frames per tick at 48 kHz, with signed 16-bit samples clipped at full scale. A scene without voices produces the same duration of silence. This uses the offline mixer even when a physical device is available.
+
+```sh
+./build/bin/StrataEditor --project Sandbox --simulate 60 --input keys.json --audio-out mix.wav > state.json
+```
+
+Choose a regular `.wav` destination outside the project. Its parent directory must exist. Capture requires `--simulate` and rejects recordings beyond the 32-bit RIFF size limit. Samples stream to a sibling temporary file. The final rename occurs only after every tick and write succeeds. A script error during simulation preserves the previous recording.
 
 ## Export and verify
 

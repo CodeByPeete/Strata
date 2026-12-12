@@ -1,0 +1,115 @@
+{
+  "Version": 1,
+  "Name": "Switchback",
+  "Environment": {"Exposure": 0.92, "Intensity": 0.68, "Gradient": true, "Sky": false, "Background": [0.014, 0.055, 0.139], "ShadowSoftness": 0.019, "Bloom": 0.206, "BloomThreshold": 0.68, "FogDensity": 0.034, "FogColor": [0.039, 0.085, 0.131]},
+  "Entities": [
+    {
+      "Name": "Chase",
+      "ID": 1,
+      "Camera": {"Target": [2.2, 1.36, 0], "FOV": 41, "MinAspect": 1.777778},
+      "Transform": {"Position": [2.2, 3.8, 9.7]}
+    },
+    {
+      "Name": "Moonlight",
+      "ID": 2,
+      "Light": {"Color": [0.88, 0.93, 1], "Intensity": 3.88, "Direction": [0.56, -0.92, -0.42]}
+    },
+    {
+      "Name": "Motor",
+      "ID": 3,
+      "Script": {"Source": "Scripts/Switchback.lua", "Properties": {"Speed": 4.8}},
+      "RigidBody": {"Friction": 0, "Restitution": 0, "LockRotation": true},
+      "Transform": {"Position": [0, 0.58, 0], "Scale": [0.62, 1.11, 0.61]}
+    },
+    {
+      "Name": "Courier",
+      "ID": 4,
+      "Transform": {"Position": [0, 0.58, 0], "Rotation": [0, 24, 0]},
+      "Mesh": {"Source": "Models/Courier.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Boot -1",
+      "ID": 5,
+      "Transform": {"Position": [-0.134, 0.153, 0]},
+      "Mesh": {"Source": "Models/Boot.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Boot 1",
+      "ID": 6,
+      "Transform": {"Position": [0.134, 0.153, 0]},
+      "Mesh": {"Source": "Models/Boot.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Spring",
+      "ID": 7,
+      "Audio": {"Source": "Audio/Spring.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Collect",
+      "ID": 8,
+      "Audio": {"Source": "Audio/Collect.wav", "Volume": 0.66, "Spatial": true, "MinDistance": 9.0}
+    },
+    {
+      "Name": "Power",
+      "ID": 9,
+      "Audio": {"Source": "Audio/Power.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Drop",
+      "ID": 10,
+      "Audio": {"Source": "Audio/Drop.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Foundry",
+      "ID": 11,
+      "Mesh": {"Source": "Models/Foundry.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Moon",
+      "ID": 12,
+      "Mesh": {"Source": "Sphere", "Color": [0.5, 0.87, 1.0], "Emission": [1.14, 2.47, 2.65]},
+      "Transform": {"Position": [16, 8.85, -53], "Scale": [13, 13, 13]}
+    },
+    {
+      "Name": "Headlamp",
+      "ID": 13,
+      "Light": {"Type": "Point", "Range": 3, "Color": [1, 0.46, 0.23], "Intensity": 2.71},
+      "Transform": {"Position": [0, 0.53, 1.54]}
+    },
+    {
+      "Name": "Platform 1",
+      "ID": 14,
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 0},
+      "Transform": {"Position": [0, -0.5, 0], "Scale": [4.45, 1, 2.38]},
+      "Mesh": {"Source": "Models/Platform.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Platform 2",
+      "ID": 15,
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 0},
+      "Transform": {"Position": [5.4, 0.010000000000000009, 0], "Scale": [3.8, 1, 2.38]},
+      "Mesh": {"Source": "Models/Platform.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Token 2",
+      "ID": 16,
+      "RigidBody": {"Dynamic": false, "Trigger": true, "Sphere": true},
+      "Transform": {"Position": [5.4, 1.67, 0], "Rotation": [90, 0, 0]},
+      "Mesh": {"Source": "Models/Gear.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Platform 3",
+      "ID": 17,
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 0},
+      "Transform": {"Position": [10.7, 0.5800000000000001, 0], "Scale": [3.5, 1, 2.38]},
+      "Mesh": {"Source": "Models/Platform.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Token 3",
+      "ID": 18,
+      "RigidBody": {"Dynamic": false, "Trigger": true, "Sphere": true},
+      "Transform": {"Position": [10.7, 2.24, 0], "Rotation": [90, 0, 0]},
+      "Mesh": {"Source": "Models/Gear.glb", "Metallic": 1, "Roughness": 1}
+    }
+  ]
+}

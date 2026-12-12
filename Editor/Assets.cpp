@@ -87,16 +87,28 @@ namespace Strata
 			if (asset.Type == AssetType::Prefab)
 			{
 				Scene updated = scene;
-				auto& entity = updated.Instantiate(ResolveAsset(m_ProjectRoot, asset.Source));
-				if ((entity.Mesh && !ValidateAsset(AssetType::Mesh, entity.Mesh->Source)) ||
-					(entity.Script && !ValidateAsset(AssetType::Script, entity.Script->Source)) ||
-					(entity.Audio && !ValidateAsset(AssetType::Audio, entity.Audio->Source)))
-					return;
-				if (entity.Camera)
-					entity.Camera->Primary = false;
+				const EntityID root = updated.Instantiate(ResolveAsset(m_ProjectRoot, asset.Source), false).ID;
+				std::unordered_set<std::string> loaded;
+				for (const auto& [id, entity] : updated.Entities)
+				{
+					if (scene.Find(id))
+						continue;
+					if (entity.Mesh)
+					{
+						const auto& mesh = *entity.Mesh;
+						if (loaded.insert(mesh.Source).second && !ValidateAsset(AssetType::Mesh, mesh.Source))
+							return;
+						if (!mesh.Animation.empty())
+							m_PickingModels.at(mesh.Source).Rig.FindClip(mesh.Animation);
+					}
+					if ((entity.Script && !ValidateAsset(AssetType::Script, entity.Script->Source)) ||
+						(entity.Audio && !ValidateAsset(AssetType::Audio, entity.Audio->Source)))
+						return;
+				}
 				updated.Validate();
 				BeginEdit(scene);
-				m_Selection = entity.ID;
+				m_Selection = root;
+				m_EntityFilter.clear();
 				scene = std::move(updated);
 			}
 			else if (asset.Type == AssetType::Mesh)

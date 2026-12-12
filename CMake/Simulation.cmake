@@ -36,14 +36,18 @@ target_sources(StrataCore PRIVATE
     Engine/Simulation/AudioSystem.cpp
     Engine/Simulation/PhysicsWorld.cpp
     Engine/Simulation/ScriptComponents.cpp
+    Engine/Simulation/ScriptHud.cpp
     Engine/Simulation/ScriptInstance.cpp
-    Engine/Simulation/Simulation.cpp)
+    Engine/Simulation/Simulation.cpp
+    Engine/Simulation/WaveRecorder.cpp)
 target_link_libraries(StrataCore PRIVATE lua miniaudio ReactPhysics3D::reactphysics3d)
 
 if(BUILD_TESTING)
     add_executable(SimulationTests Tests/SimulationTests.cpp)
     target_link_libraries(SimulationTests PRIVATE StrataCore)
-    foreach(case Timesteps Physics Input ScriptLifecycle ScriptPhysics ScriptErrors AudioErrors Showcase)
+    foreach(case Timesteps SingleStep Physics BodyControls Raycasts Triggers Contacts Input
+        ScriptLifecycle ScriptPhysics ScriptProperties ScriptPropertyErrors ScriptErrors
+        AudioErrors SpatialAudio WaveOutput WaveFailures Showcase)
         add_test(NAME Simulation.${case} COMMAND SimulationTests ${case} "${CMAKE_CURRENT_SOURCE_DIR}/Sandbox")
         set_tests_properties(Simulation.${case} PROPERTIES TIMEOUT 20)
     endforeach()

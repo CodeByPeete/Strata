@@ -1,4 +1,6 @@
 #include "Assets/Model.h"
+#include "Scene/Scene.h"
+#include "Simulation/Simulation.h"
 #include "Renderer/SceneRenderer.h"
 
 #include <nlohmann/json.hpp>
@@ -119,6 +121,61 @@ namespace
 		})");
 	}
 
+	void TestAnimation(const fs::path& root)
+	{
+		auto tower = LoadModel(root, "Models/Lighthouse.glb");
+		Check(tower.Rig.Nodes.size() == 7 && tower.Rig.Joints.size() == 5 && tower.Rig.Clips.size() == 2,
+			"Pennant rig layout changed");
+		const auto& flag = tower.Primitives.back();
+		Check(flag.Influences.size() == flag.Vertices.size(), "Missing skin weights");
+		Check(flag.Influences.at(12).Weights == glm::vec4(0.5f, 0.5f, 0, 0), "Expected two blended joints");
+		AnimationPose pose;
+		auto sample = [&](const char* name, float time, bool loop)
+		{
+			pose.Evaluate(tower.Rig, name, time, loop);
+			return pose.Skin(flag.Influences.back(), flag.Vertices.back().Position);
+		};
+		auto rest = sample("", 0, false);
+		Check(glm::distance(rest, flag.Vertices.back().Position) < 1e-5f, "Inverse bind did not restore rest pose");
+		auto flutter = sample("Breeze", 0.25f, true);
+		Check(glm::distance(rest, flutter) > 0.01f, "Skeletal clip did not deform geometry");
+		auto duration = tower.Rig.FindClip("Breeze").Duration;
+		Check(glm::distance(sample("Breeze", duration + 0.25f, true), flutter) < 1e-5f, "Animation failed to wrap");
+		Check(glm::distance(sample("Breeze", 0.25f - duration, true), flutter) < 1e-5f, "Negative playhead did not wrap");
+		Check(glm::distance(sample("Breeze", duration, false), sample("Breeze", 99, false)) < 1e-5f,
+			"Non-looping clip failed to hold its final key");
+		Reject([&] { sample("Missing", 0, true); }, "unknown clip");
+
+		auto clouds = LoadModel(root, "Models/Clouds.glb");
+		pose.Evaluate(clouds.Rig, "Drift", 2, true);
+		Check(std::abs(pose.World[0][3].x - 0.21f) < 1e-5f, "Node translation not applied");
+		AnimationTrack track{ 0, AnimationTrack::Target::Translation, AnimationTrack::Interpolation::Step,
+			{ 1, 3 }, { glm::vec4(1), glm::vec4(2) } };
+		Check(track.Sample(2).x == 1 && track.Sample(3).x == 2, "Step interpolation crossed key prematurely");
+		track.Mode = AnimationTrack::Interpolation::Cubic;
+		track.Samples = { {}, glm::vec4(1), glm::vec4(2), {}, glm::vec4(2), {} };
+		Check(std::abs(track.Sample(2).x - 2.0f) < 1e-5f, "Hermite tangents did not scale with key duration");
+
+		Scene scene;
+		auto& mesh = scene.Create("Clouds").Mesh.emplace();
+		mesh.SetSource("Models/Clouds.glb");
+		mesh.Animation = "Drift";
+		mesh.AnimationSpeed = -2.0f;
+		Simulation simulation(scene, root, false);
+		simulation.Start();
+		simulation.SetPaused(true);
+		simulation.Update(0.1f);
+		Check(mesh.AnimationTime == 0, "Paused animation advanced");
+		simulation.Step();
+		Check(std::abs(mesh.AnimationTime + 2.0f / 60.0f) < 1e-6f, "Animation missed fixed step");
+		mesh.AnimationTime = 86400;
+		simulation.Step();
+		Check(std::abs(mesh.AnimationTime - (86400 - 2.0 / 60)) < 1e-9, "Long-running animation clock drift");
+		mesh.SetSource("Cube");
+		Check(mesh.Animation.empty() && mesh.AnimationTime == 0 && mesh.AnimationSpeed == 1,
+			"Changing mesh source retained stale animation");
+	}
+
 	void TestGLTF(const fs::path& directory)
 	{
 		const float positions[] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
@@ -143,10 +200,56 @@ namespace
 			"Embedded texture decode");
 		Check(mesh.Albedo == mesh.NormalMap && mesh.Albedo == mesh.MetallicRoughness, "Shared texture was decoded repeatedly");
 
+		auto tiny = Triangle();
+		tiny["nodes"][0]["translation"] = { 0, 0, 0 };
+		tiny["nodes"][1]["scale"] = { 0.0001, 0.0001, 0.0001 };
+		auto scaled = load(tiny);
+		Check(scaled.Primitives.at(0).Vertices[0].Normal.z > 0.999f, "Small area destroyed a valid normal");
+
+		auto unbound = Triangle();
+		unbound["skins"] = Json::parse(R"([{"joints":[0]}])");
+		unbound["nodes"][1]["skin"] = 0;
+		Reject([&] { load(unbound); }, "skinned primitive without weights");
+
+		auto animated = Triangle();
+		animated["animations"] = Json::parse(R"([{
+			"samplers":[{"input":3,"output":0}],
+			"channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]
+		}])");
+		animated["bufferViews"].push_back({ { "buffer", 0 }, { "byteLength", 12 } });
+		animated["accessors"].push_back({ { "bufferView", 3 }, { "componentType", 5126 },
+			{ "count", 3 }, { "type", "SCALAR" } });
+		Reject([&] { load(animated); }, "non-increasing animation keys");
+		animated["buffers"].push_back({ { "byteLength", 12 },
+			{ "uri", "data:application/octet-stream;base64,AAAAAAAAgD8AAABA" } });
+		animated["bufferViews"][3]["buffer"] = 3;
+		Check(load(animated).Rig.Clips[0].Duration == 2, "Valid translation channel rejected");
+		animated["nodes"][0]["rotation"] = { 0, 0, 0, 0 };
+		Reject([&] { load(animated); }, "zero rest quaternion");
+		animated["nodes"][0].erase("rotation");
+		animated["accessors"][3]["normalized"] = true;
+		Reject([&] { load(animated); }, "normalized sample time");
+		animated["accessors"][3].erase("normalized");
+		animated["bufferViews"][3] = { { "buffer", 0 }, { "byteLength", 12 }, { "byteOffset", 1 } };
+		Reject([&] { load(animated); }, "misaligned animation input");
+		animated["bufferViews"][3] = { { "buffer", 3 }, { "byteLength", 12 } };
+		auto translations = animated["accessors"][0];
+		translations["componentType"] = 5125;
+		animated["accessors"].push_back(translations);
+		animated["animations"][0]["samplers"][0]["output"] = 4;
+		Reject([&] { load(animated); }, "unsigned integer translation channel");
+
 		auto mask = Triangle();
 		mask["materials"][0]["alphaMode"] = "MASK";
 		mask["materials"][0]["alphaCutoff"] = 0.125;
 		Check(load(mask).Primitives[0].AlphaCutoff == 0.125f && mesh.AlphaCutoff < 0, "Alpha handling");
+		auto glass = Triangle();
+		glass["materials"][0]["alphaMode"] = "BLEND";
+		glass["materials"][0]["doubleSided"] = true;
+		glass["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"][3] = 0.25;
+		auto panel = load(glass).Primitives[0];
+		Check(panel.AlphaBlend && panel.DoubleSided && panel.BaseColor.a == 0.25f && !mesh.AlphaBlend,
+			"Alpha blend material flags or opacity");
 		auto absent = Triangle();
 		absent["buffers"][1].erase("uri");
 		Reject([&] { load(absent); }, "unresolved binary indices");
@@ -179,9 +282,11 @@ namespace
 			Reject([&] { load(data); }, path);
 		};
 		rejectField("/buffers/0/uri", "missing.bin");
-		rejectField("/materials/0/alphaMode", "BLEND");
+		rejectField("/materials/0/pbrMetallicRoughness/baseColorFactor/3", 1.25);
 		rejectField("/buffers/1/uri", "data:application/octet-stream;base64,AAABAAkA");
 		rejectField("/bufferViews/0/byteLength", 24);
+		rejectField("/bufferViews/1/byteOffset", 1);
+		rejectField("/accessors/0/count", 0);
 		rejectField("/accessors/0/type", "VEC2");
 		rejectField("/meshes/0/primitives/0/mode", 1);
 		rejectField("/images/0/uri", "data:image/png;base64,bm90LWFuLWltYWdl");
@@ -198,6 +303,7 @@ int main(int argc, char** argv)
 		Check(argc == 2, "Expected project root");
 		Scratch scratch;
 		TestBuiltins(argv[1]);
+		TestAnimation(argv[1]);
 		TestGLTF(scratch.Path);
 		SceneRenderer::ValidatePanorama(fs::path(argv[1]) / "Environments/Kloppenheim.hdr");
 		std::cout << "Builtin model, glTF and panorama tests passed\n";

@@ -44,6 +44,7 @@ namespace
 		hidden.Mesh.emplace().Visible = false;
 		hidden.Transform.Position.z = 5;
 
+		const auto farID = far.ID;
 		const auto nearID = near.ID;
 		Editor editor(project, assets, scene);
 		editor.Camera = { { 0, 0, 7 }, { 0, 0, 0 }, 40 };
@@ -67,8 +68,44 @@ namespace
 		};
 
 		frame();
-		Require(editor.GetSelection() == far.ID, "Initial selection did not choose a visible mesh");
+		Require(editor.GetSelection() == farID, "Initial selection did not choose a visible mesh");
 		Require(!editor.IsDirty(), "Opening a scene marked it dirty");
+		constexpr ImTextureID cover = 57;
+		editor.Games[0].Preview = cover;
+		auto clickCover = [&]
+		{
+			press(ImGuiKey_O, true);
+			frame();
+			bool visible = false;
+			for (auto* list : ImGui::GetDrawData()->CmdLists)
+				for (const auto& command : list->CmdBuffer)
+					if (command.GetTexID() == cover)
+					{
+						auto p = list->VtxBuffer[list->IdxBuffer[command.IdxOffset] + command.VtxOffset].pos;
+						io.AddMousePosEvent(p.x + 30, p.y + 30);
+						visible = true;
+					}
+			Require(visible, "Library did not show a game preview");
+			frame();
+			io.AddMouseButtonEvent(0, true);
+			frame();
+			io.AddMouseButtonEvent(0, false);
+			frame();
+			frame();
+		};
+		clickCover();
+		Require(editor.OpenRequested == editor.Games[0].Name && !editor.PlayRequested, "Cover did not request editing");
+		editor.OpenRequested.clear();
+		press(ImGuiKey_D, true);
+		clickCover();
+		Require(editor.OpenRequested.empty() && editor.IsDirty(), "Game switch discarded unsaved edits");
+		press(ImGuiKey_Escape);
+		press(ImGuiKey_Z, true);
+		Require(!editor.IsDirty() && editor.GetSelection() == farID, "Library corrupted undo or selection");
+		press(ImGuiKey_F3);
+		Require(editor.IsProfilerVisible(), "Profiler did not open");
+		press(ImGuiKey_F3);
+		Require(!editor.IsProfilerVisible(), "Profiler did not close");
 		press(ImGuiKey_Q);
 
 		// Find the viewport in the submitted draw list instead of depending on fixed panel sizes.
@@ -89,7 +126,7 @@ namespace
 		frame();
 		io.AddMouseButtonEvent(0, false);
 		frame();
-		Require(editor.GetSelection() == near.ID, "Ray selection ignored occlusion, visibility or transforms");
+		Require(editor.GetSelection() == nearID, "Ray selection ignored occlusion, visibility or transforms");
 		float distance = glm::distance(editor.Camera.Position, editor.Camera.Target);
 		io.AddMouseWheelEvent(0, 1);
 		frame();
@@ -161,6 +198,92 @@ namespace
 		editor.OnReloaded(scene);
 		frame();
 		Require(editor.GetSelection() == 0, "Empty scene retained dangling selection");
+
+		// Exercise the same drop targets, shortcuts and gizmos used by a desktop session.
+		io.DisplaySize = { 1280, 800 };
+		io.DisplayFramebufferScale = { 1, 1 };
+		auto& pivot = scene.Create("Pivot");
+		pivot.Transform.Position = { 2, -2, 0 };
+		pivot.Transform.Rotation.z = 90;
+		pivot.Transform.Scale = { 2, 3, 1 };
+		auto& child = scene.Create("Marker");
+		child.Transform.Position.x = 1;
+		child.Mesh.emplace();
+		auto& camera = scene.Create("Lens");
+		camera.Camera.emplace().Target = { 0, 0, -1 };
+		camera.Parent = child.ID;
+		scene.Create("Rigid").RigidBody.emplace();
+		editor.OnReloaded(scene);
+		press(ImGuiKey_Q);
+		auto drag = [&](ImVec2 from, ImVec2 to)
+		{
+			io.AddMousePosEvent(from.x, from.y);
+			frame();
+			io.AddMouseButtonEvent(0, true);
+			frame();
+			io.AddMousePosEvent(from.x + 10, from.y);
+			frame();
+			io.AddMousePosEvent(to.x, to.y);
+			frame();
+			frame();
+			io.AddMouseButtonEvent(0, false);
+			frame();
+			frame();
+		};
+		auto row = [](int index) { return ImVec2(90, 155.0f + 31 * index); };
+		auto click = [&](ImVec2 position)
+		{
+			io.AddMousePosEvent(position.x, position.y);
+			frame();
+			io.AddMouseButtonEvent(0, true);
+			frame();
+			io.AddMouseButtonEvent(0, false);
+			frame();
+		};
+
+		drag(row(2), row(1));
+		Require(scene.Find(2)->Parent == 1 && scene.Find(2)->Transform.Position.x == 1 &&
+			editor.GetSelection() == 2 && editor.IsDirty(), "Attach did not retain the local transform");
+		press(ImGuiKey_Z, true);
+		Require(!scene.Find(2)->Parent && !editor.IsDirty(), "Undo did not detach the subtree");
+		drag(row(4), row(1));
+		Require(!scene.Find(4)->Parent && !editor.IsDirty(), "Invalid rigid body drop changed the scene");
+		press(ImGuiKey_Y, true);
+		Require(scene.Find(2)->Parent == 1, "Rejected drop discarded redo history");
+		editor.OnSaved();
+		drag(row(1), row(3));
+		Require(!scene.Find(1)->Parent && !editor.IsDirty(), "Cycle edit changed the scene or history");
+
+		click(row(1));
+		Require(editor.GetSelection() == 1, "Could not select the root");
+		editor.Camera = { { 2, 0, 7 }, { 2, 0, 0 }, 40 };
+		click(center);
+		Require(editor.GetSelection() == 2, "Picking did not include inherited transforms");
+		press(ImGuiKey_F);
+		Require(glm::distance(editor.Camera.Target, glm::vec3(2, 0, 0)) < 1e-4f &&
+			glm::distance(editor.Camera.Position, editor.Camera.Target) > 5, "Framing ignored inherited position or size");
+		press(ImGuiKey_W);
+		drag({ center.x + 25, center.y }, { center.x + 60, center.y });
+		const auto moved = scene.Find(2)->Transform.Position;
+		Require(std::abs(moved.x - 1) < 1e-4f && moved.y < 0 && scene.WorldMatrix(2)[3].x > 2,
+			"World translation did not map back to local axes");
+		press(ImGuiKey_Z, true);
+		Require(!editor.IsDirty(), "Parented gizmo drag split across multiple undo steps");
+		drag(row(2), row(0));
+		Require(!scene.Find(2)->Parent && scene.Find(3)->Parent == 2, "Drop on scene did not detach subtree");
+		press(ImGuiKey_Z, true);
+		press(ImGuiKey_D, true);
+		const auto branch = editor.GetSelection();
+		Require(scene.Entities.size() == 6 && scene.Find(branch)->Parent == 1 &&
+			scene.Find(branch + 1)->Parent == branch && !scene.Find(branch + 1)->Camera->Primary,
+			"Duplicate lost descendants, parent or camera activation policy");
+		press(ImGuiKey_Delete);
+		Require(scene.Entities.size() == 4 && !scene.Find(branch + 1), "Delete retained a descendant");
+		press(ImGuiKey_Z, true);
+		Require(editor.GetSelection() == branch && scene.Entities.size() == 6, "Undo lost duplicate subtree");
+		press(ImGuiKey_Z, true);
+		Require(!editor.IsDirty() && editor.GetSelection() == 2, "Undo lost original subtree selection");
+		scene.Validate();
 		editor.RequestClose();
 		Require(editor.ExitRequested, "Closing a saved scene was blocked");
 	}

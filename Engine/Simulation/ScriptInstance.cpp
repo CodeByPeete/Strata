@@ -1,5 +1,6 @@
 #include "Simulation/ScriptInstance.h"
 
+#include "Simulation/ScriptHud.h"
 #include "Simulation/AudioSystem.h"
 #include "Simulation/PhysicsWorld.h"
 #include "Simulation/ScriptComponents.h"
@@ -100,6 +101,49 @@ namespace Strata
 			return 1;
 		}
 
+		int Parent(lua_State* state, ScriptContext& context)
+		{
+			if (auto id = RequireEntity(state, context).Parent)
+				lua_pushinteger(state, id);
+			else
+				lua_pushnil(state);
+			return 1;
+		}
+
+		int Children(lua_State* state, ScriptContext& context)
+		{
+			auto parent = RequireEntity(state, context).ID;
+			lua_newtable(state);
+			lua_Integer index = 1;
+			for (const auto& [id, entity] : context.World.Entities)
+			{
+				if (entity.Parent != parent)
+					continue;
+				lua_pushinteger(state, id);
+				lua_rawseti(state, -2, index++);
+			}
+			return 1;
+		}
+
+		int Reparent(lua_State* state, ScriptContext& context)
+		{
+			auto id = RequireEntity(state, context).ID;
+			context.World.Reparent(id, lua_isnil(state, 2) ? 0 : ID(state, 2));
+			return 0;
+		}
+
+		int WorldPosition(lua_State* state, ScriptContext& context)
+		{
+			PushVector(state, context.World.WorldMatrix(ID(state))[3]);
+			return 1;
+		}
+
+		int Duplicate(lua_State* state, ScriptContext& context)
+		{
+			lua_pushinteger(state, context.World.Duplicate(ID(state)).ID);
+			return 1;
+		}
+
 		int Exists(lua_State* state, ScriptContext& context)
 		{
 			lua_pushboolean(state, context.World.Find(ID(state)) != nullptr);
@@ -130,11 +174,6 @@ namespace Strata
 		{
 			auto path = ResolveAsset(context.Root, std::string(String(state, 1)));
 			auto& entity = context.World.Instantiate(path);
-			if (CameraConflict(context.World, entity))
-			{
-				context.World.Destroy(entity.ID);
-				luaL_error(state, "Multiple primary cameras");
-			}
 			lua_pushinteger(state, entity.ID);
 			return 1;
 		}
@@ -158,6 +197,72 @@ namespace Strata
 			if (name == "camera" && CameraConflict(context.World, changed))
 				luaL_error(state, "Multiple primary cameras");
 			entity = std::move(changed);
+			return 0;
+		}
+
+		int Raycast(lua_State* state, ScriptContext& context)
+		{
+			auto from = ReadVector(state, 1);
+			auto to = ReadVector(state, 2);
+			EntityID ignore = lua_isnoneornil(state, 3) ? 0 : ID(state, 3);
+			if (!lua_isnoneornil(state, 4))
+				luaL_checktype(state, 4, LUA_TBOOLEAN);
+			auto hit = context.Physics.Raycast(context.World, from, to, ignore, lua_toboolean(state, 4) != 0);
+			if (!hit)
+			{
+				lua_pushnil(state);
+				return 1;
+			}
+			lua_createtable(state, 0, 4);
+			lua_pushinteger(state, hit->ID);
+			lua_setfield(state, -2, "id");
+			lua_pushnumber(state, hit->Fraction);
+			lua_setfield(state, -2, "fraction");
+			PushVector(state, hit->Point);
+			lua_setfield(state, -2, "point");
+			PushVector(state, hit->Normal);
+			lua_setfield(state, -2, "normal");
+			return 1;
+		}
+
+		int Contacts(lua_State* state, ScriptContext& context)
+		{
+			auto& entity = RequireEntity(state, context);
+			lua_newtable(state);
+			if (entity.RigidBody)
+			{
+				lua_Integer index = 1;
+				for (EntityID id : context.Physics.Contacts(context.World, entity.ID))
+				{
+					lua_pushinteger(state, id);
+					lua_rawseti(state, -2, index++);
+				}
+			}
+			return 1;
+		}
+
+		int Entered(lua_State* state, ScriptContext& context)
+		{
+			auto a = ID(state, 1);
+			auto b = ID(state, 2);
+			auto* first = context.World.Find(a);
+			auto* second = context.World.Find(b);
+			lua_pushboolean(state, first && second && first->RigidBody && second->RigidBody
+				&& context.Physics.Entered(a, b));
+			return 1;
+		}
+
+		int Exited(lua_State* state, ScriptContext& context)
+		{
+			// A recently deleted collider can still have an exit event.
+			lua_pushboolean(state, context.Physics.Exited(ID(state, 1), ID(state, 2)));
+			return 1;
+		}
+
+		int PausePhysics(lua_State* state, ScriptContext& context)
+		{
+			luaL_checktype(state, 1, LUA_TBOOLEAN);
+			context.PhysicsPaused = lua_toboolean(state, 1) != 0;
 			return 0;
 		}
 
@@ -192,13 +297,19 @@ namespace Strata
 
 		int Play(lua_State* state, ScriptContext& context)
 		{
-			context.Audio.Play(RequireEntity(state, context));
+			auto& entity = RequireEntity(state, context);
+			context.Audio.Play(context.World, entity);
+			if (context.Connected)
+				context.SoundChanges[entity.ID] = true;
 			return 0;
 		}
 
 		int Stop(lua_State* state, ScriptContext& context)
 		{
-			context.Audio.Stop(RequireEntity(state, context).ID);
+			auto& entity = RequireEntity(state, context);
+			context.Audio.Stop(entity.ID);
+			if (context.Connected && entity.Audio)
+				context.SoundChanges[entity.ID] = false;
 			return 0;
 		}
 
@@ -235,6 +346,12 @@ namespace Strata
 		int Pressed(lua_State* state, ScriptContext& context)
 		{
 			lua_pushboolean(state, context.Pressed.contains(Key(state)));
+			return 1;
+		}
+
+		int Connected(lua_State* state, ScriptContext& context)
+		{
+			lua_pushboolean(state, context.Connected);
 			return 1;
 		}
 
@@ -282,6 +399,14 @@ namespace Strata
 				lua_pop(state, 1);
 			}
 
+			// Seed before even top-level chunk code runs. Each entity has its own stream.
+			lua_getglobal(state, LUA_MATHLIBNAME);
+			lua_getfield(state, -1, "randomseed");
+			lua_pushvalue(state, 2);
+			lua_pushvalue(state, 3);
+			lua_call(state, 2, 0);
+			lua_pop(state, 1);
+
 			// Prevent loading files or bytecode, installing unbounded finalizers,
 			// or trapping an instruction-limit error to resume a runaway loop.
 			for (auto* name : { "load", "dofile", "loadfile", "pcall", "xpcall", "setmetatable", "getmetatable" })
@@ -295,19 +420,29 @@ namespace Strata
 			static const luaL_Reg scene[] = {
 				{ "find", Bound<Find> }, { "entities", Bound<Entities> }, { "exists", Bound<Exists> },
 				{ "create", Bound<Create> }, { "spawn", Bound<Spawn> }, { "destroy", Bound<Destroy> },
+				{ "parent", Bound<Parent> }, { "children", Bound<Children> }, { "reparent", Bound<Reparent> },
+				{ "world_position", Bound<WorldPosition> }, { "duplicate", Bound<Duplicate> },
+				{ "pause_physics", Bound<PausePhysics> },
 				{ "get", Bound<Get> }, { "set", Bound<Set> }, { "impulse", Bound<Impulse> },
 				{ "overlaps", Bound<Overlaps> }, { "play", Bound<Play> }, { "stop", Bound<Stop> },
+				{ "contacts", Bound<Contacts> }, { "entered", Bound<Entered> }, { "exited", Bound<Exited> },
+				{ "raycast", Bound<Raycast> },
 				{ nullptr, nullptr }
 			};
 			static const luaL_Reg input[] = {
-				{ "down", Bound<Down> }, { "pressed", Bound<Pressed> }, { nullptr, nullptr }
+				{ "down", Bound<Down> }, { "pressed", Bound<Pressed> }, { "connected", Bound<Connected> },
+				{ nullptr, nullptr }
 			};
-			for (auto* functions : { scene, input })
+			static const luaL_Reg hud[] = {
+				{ "text", Bound<DrawText> }, { "rect", Bound<DrawRectangle> },
+				{ "circle", Bound<DrawCircle> }, { "line", Bound<DrawLine> }, { nullptr, nullptr }
+			};
+			for (auto* functions : { scene, input, hud })
 			{
 				lua_newtable(state);
 				lua_pushvalue(state, 1);
 				luaL_setfuncs(state, functions, 1);
-				lua_setglobal(state, functions == scene ? "scene" : "input");
+				lua_setglobal(state, functions == scene ? "scene" : functions == hud ? "hud" : "input");
 			}
 			return 0;
 		}
@@ -328,7 +463,7 @@ namespace Strata
 		}
 	}
 
-	ScriptInstance::ScriptInstance(ScriptContext& context, const std::string& source)
+	ScriptInstance::ScriptInstance(ScriptContext& context, const std::string& source, EntityID id, uint32_t seed)
 		: m_Source(source), m_State(lua_newstate(Allocate, &m_Bytes), lua_close)
 	{
 		auto* state = m_State.get();
@@ -336,7 +471,9 @@ namespace Strata
 			throw std::runtime_error("Unable to create Lua VM for " + m_Source);
 		lua_pushcfunction(state, Register);
 		lua_pushlightuserdata(state, &context);
-		Check(lua_pcall(state, 1, 0, 0));
+		lua_pushinteger(state, seed);
+		lua_pushinteger(state, id);
+		Check(lua_pcall(state, 3, 0, 0));
 
 		auto path = ResolveAsset(context.Root, m_Source);
 		std::ifstream stream(path, std::ios::binary | std::ios::ate);

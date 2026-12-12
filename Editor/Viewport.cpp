@@ -12,17 +12,40 @@ namespace Strata
 {
 	namespace
 	{
-		bool Intersect(const Primitive& primitive, glm::vec3 origin, glm::vec3 ray, float& closest)
+		// Inherited nonuniform scale can shear a child's world matrix. Keep the
+		// rotation gizmo orthogonal by composing only the authored rotations.
+		glm::quat WorldRotation(const Scene& scene, EntityID id)
+		{
+			glm::quat result(1, 0, 0, 0);
+			while (id)
+			{
+				const auto& entity = scene.Entities.at(id);
+				result = glm::quat(glm::radians(entity.Transform.Rotation)) * result;
+				id = entity.Parent;
+			}
+			return glm::normalize(result);
+		}
+
+		bool Intersect(const Primitive& primitive, const AnimationPose& pose,
+			glm::vec3 origin, glm::vec3 ray, float& closest)
 		{
 			// Keep the transformed ray unnormalized so distances remain comparable across scales.
 			bool hit = false;
-			const auto& vertices = primitive.Vertices;
+			auto vertex = [&](uint32_t index)
+			{
+				glm::vec3 position = primitive.Vertices[index].Position;
+				if (primitive.Node != UINT32_MAX)
+					return glm::vec3(pose.World[primitive.Node] * glm::vec4(position, 1));
+				if (!primitive.Influences.empty())
+					return pose.Skin(primitive.Influences[index], position);
+				return position;
+			};
 			const auto& indices = primitive.Indices;
 			for (size_t i = 0; i + 2 < indices.size(); i += 3)
 			{
-				auto a = vertices[indices[i]].Position;
-				auto e1 = vertices[indices[i + 1]].Position - a;
-				auto e2 = vertices[indices[i + 2]].Position - a;
+				auto a = vertex(indices[i]);
+				auto e1 = vertex(indices[i + 1]) - a;
+				auto e2 = vertex(indices[i + 2]) - a;
 				auto h = glm::cross(ray, e2);
 				float determinant = glm::dot(e1, h);
 				if (std::abs(determinant) < 1e-10f)
@@ -71,6 +94,7 @@ namespace Strata
 		end /= end.w;
 		EntityID selected = 0;
 		float closest = 1.0f;
+		AnimationPose pose;
 		for (const auto& [id, entity] : scene.Entities)
 		{
 			if (!entity.Mesh || !entity.Mesh->Visible)
@@ -79,21 +103,25 @@ namespace Strata
 			auto model = m_PickingModels.find(source);
 			if (model == m_PickingModels.end())
 				model = m_PickingModels.emplace(source, LoadModel(m_ProjectRoot, source)).first;
-			auto transform = glm::inverse(entity.Transform.Matrix());
+			auto transform = glm::inverse(scene.WorldMatrix(id));
 			glm::vec3 origin = transform * start;
 			glm::vec3 ray = transform * (end - start);
+			const auto& mesh = *entity.Mesh;
+			pose.Evaluate(model->second.Rig, mesh.Animation, mesh.AnimationTime, mesh.AnimationLoop);
 			for (auto& primitive : model->second.Primitives)
-				if (Intersect(primitive, origin, ray, closest))
+				if (Intersect(primitive, pose, origin, ray, closest))
 					selected = id;
 		}
 		return selected;
 	}
 
-	void Editor::Frame(const Entity& entity)
+	void Editor::Frame(const Scene& scene, const Entity& entity)
 	{
-		float distance = std::max(2.0f, glm::length(entity.Transform.Scale) * 1.4f);
+		const auto world = scene.WorldMatrix(entity.ID);
+		glm::vec3 scale(glm::length(world[0]), glm::length(world[1]), glm::length(world[2]));
+		float distance = std::max(2.0f, glm::length(scale) * 1.4f);
 		auto offset = glm::normalize(Camera.Position - Camera.Target) * distance;
-		Camera.Target = entity.Transform.Position;
+		Camera.Target = world[3];
 		Camera.Position = Camera.Target + offset;
 	}
 
@@ -212,8 +240,15 @@ namespace Strata
 		bool gizmo = selected && m_Tool != Tool::Select;
 		if (gizmo)
 		{
-			auto matrix = selected->Transform.Matrix();
+			auto parent = scene.WorldMatrix(selected->Parent);
+			auto matrix = parent * selected->Transform.Matrix();
 			auto op = m_Tool == Tool::Translate ? ImGuizmo::TRANSLATE : m_Tool == Tool::Rotate ? ImGuizmo::ROTATE : ImGuizmo::SCALE;
+			if (op == ImGuizmo::ROTATE)
+			{
+				auto position = matrix[3];
+				matrix = glm::mat4_cast(WorldRotation(scene, selected->ID));
+				matrix[3] = position;
+			}
 			glm::vec3 snap(op == ImGuizmo::ROTATE ? 15.0f : op == ImGuizmo::SCALE ? 0.1f : 0.5f);
 			auto mode = m_Local || op == ImGuizmo::SCALE ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
 			if (ImGuizmo::Manipulate(glm::value_ptr(view), glm::value_ptr(projection), op, mode,
@@ -221,17 +256,19 @@ namespace Strata
 			{
 				BeginEdit(scene, true);
 				auto& transform = selected->Transform;
-				if (op == ImGuizmo::TRANSLATE)
-					transform.Position = matrix[3];
-				else if (op == ImGuizmo::SCALE)
-					for (int axis = 0; axis < 3; ++axis)
-						transform.Scale[axis] = std::max(0.001f, glm::length(matrix[axis]));
+				if (op == ImGuizmo::ROTATE)
+				{
+					auto local = glm::conjugate(WorldRotation(scene, selected->Parent)) * glm::quat_cast(matrix);
+					transform.Rotation = glm::degrees(glm::eulerAngles(glm::normalize(local)));
+				}
 				else
 				{
-					glm::mat3 orientation(matrix);
-					for (int axis = 0; axis < 3; ++axis)
-						orientation[axis] = glm::normalize(orientation[axis]);
-					transform.Rotation = glm::degrees(glm::eulerAngles(glm::quat_cast(orientation)));
+					auto local = glm::inverse(parent) * matrix;
+					if (op == ImGuizmo::TRANSLATE)
+						transform.Position = local[3];
+					else
+						for (int axis = 0; axis < 3; ++axis)
+							transform.Scale[axis] = std::max(0.001f, glm::length(local[axis]));
 				}
 			}
 		}
@@ -242,6 +279,8 @@ namespace Strata
 			{
 				m_Selection = Pick(scene, ndc, aspect);
 				m_ShowEnvironment = !m_Selection;
+				for (auto* item = scene.Find(m_Selection); item && item->Parent; item = scene.Find(item->Parent))
+					m_Collapsed.erase(item->Parent);
 			}
 			catch (const std::exception& error)
 			{

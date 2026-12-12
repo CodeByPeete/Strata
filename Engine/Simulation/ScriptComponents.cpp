@@ -20,6 +20,20 @@ namespace Strata
 
 		void Read(lua_State* state, float& value) { value = Number(state, -1); }
 
+		void Read(lua_State* state, double& value)
+		{
+			luaL_checktype(state, -1, LUA_TNUMBER);
+			value = lua_tonumber(state, -1);
+			if (!std::isfinite(value))
+				luaL_error(state, "Expected a finite number");
+		}
+
+		void Read(lua_State* state, LightType& value)
+		{
+			luaL_checktype(state, -1, LUA_TSTRING);
+			value = ParseLightType({ lua_tostring(state, -1), lua_rawlen(state, -1) });
+		}
+
 		void Read(lua_State* state, bool& value)
 		{
 			luaL_checktype(state, -1, LUA_TBOOLEAN);
@@ -47,7 +61,34 @@ namespace Strata
 			}
 		}
 
-		void Push(lua_State* state, float value) { lua_pushnumber(state, value); }
+		void Read(lua_State* state, ScriptProperties& properties)
+		{
+			luaL_checktype(state, -1, LUA_TTABLE);
+			lua_pushnil(state);
+			while (lua_next(state, -2))
+			{
+				luaL_checktype(state, -2, LUA_TSTRING);
+				std::string key(lua_tostring(state, -2), lua_rawlen(state, -2));
+				ScriptProperty value;
+				switch (lua_type(state, -1))
+				{
+					case LUA_TNUMBER: value = lua_tonumber(state, -1); break;
+					case LUA_TBOOLEAN: value = lua_toboolean(state, -1) != 0; break;
+					case LUA_TSTRING: value = std::string(lua_tostring(state, -1), lua_rawlen(state, -1)); break;
+					default: throw std::runtime_error("Expected a number, boolean or string in script property '" + key + "'");
+				}
+				auto current = properties.find(key);
+				if (current != properties.end() && current->second.index() != value.index())
+					throw std::runtime_error("Type mismatch for script property '" + key + "'");
+				properties.insert_or_assign(key, std::move(value));
+				if (properties.size() > ScriptComponent::MaxProperties)
+					throw std::runtime_error("Too many script properties");
+				lua_pop(state, 1);
+			}
+		}
+
+		void Push(lua_State* state, double value) { lua_pushnumber(state, value); }
+		void Push(lua_State* state, LightType value) { lua_pushstring(state, LightTypeName(value)); }
 		void Push(lua_State* state, bool value) { lua_pushboolean(state, value); }
 		void Push(lua_State* state, const std::string& value) { lua_pushlstring(state, value.data(), value.size()); }
 
@@ -58,6 +99,16 @@ namespace Strata
 			{
 				lua_pushnumber(state, value[i]);
 				lua_rawseti(state, -2, i + 1);
+			}
+		}
+
+		void Push(lua_State* state, const ScriptProperties& properties)
+		{
+			lua_createtable(state, 0, static_cast<int>(properties.size()));
+			for (const auto& [key, property] : properties)
+			{
+				std::visit([&](const auto& value) { Push(state, value); }, property);
+				lua_setfield(state, -2, key.c_str());
 			}
 		}
 
@@ -124,6 +175,10 @@ namespace Strata
 				field("roughness", entity.Mesh->Roughness);
 				field("emission", entity.Mesh->Emission);
 				field("visible", entity.Mesh->Visible);
+				field("animation", entity.Mesh->Animation);
+				field("animation_time", entity.Mesh->AnimationTime);
+				field("animation_speed", entity.Mesh->AnimationSpeed);
+				field("animation_loop", entity.Mesh->AnimationLoop);
 			}
 			else if (name == "camera")
 			{
@@ -131,6 +186,7 @@ namespace Strata
 					return false;
 				field("target", entity.Camera->Target);
 				field("fov", entity.Camera->FOV);
+				field("min_aspect", entity.Camera->MinAspect);
 				field("primary", entity.Camera->Primary);
 			}
 			else if (name == "light")
@@ -140,6 +196,10 @@ namespace Strata
 				field("color", entity.Light->Color);
 				field("intensity", entity.Light->Intensity);
 				field("direction", entity.Light->Direction);
+				field("type", entity.Light->Type);
+				field("range", entity.Light->Range);
+				field("inner_angle", entity.Light->InnerAngle);
+				field("outer_angle", entity.Light->OuterAngle);
 			}
 			else if (name == "body")
 			{
@@ -151,12 +211,20 @@ namespace Strata
 				field("friction", entity.RigidBody->Friction);
 				field("restitution", entity.RigidBody->Restitution);
 				field("velocity", entity.RigidBody->Velocity);
+				field("angular_velocity", entity.RigidBody->AngularVelocity);
+				field("gravity", entity.RigidBody->Gravity);
+				field("trigger", entity.RigidBody->Trigger);
+				field("lock_rotation", entity.RigidBody->LockRotation);
 			}
 			else if (name == "script")
 			{
 				if (!field.Visit(entity.Script))
 					return false;
+				auto source = entity.Script->Source;
 				field("source", entity.Script->Source);
+				if (source != entity.Script->Source)
+					entity.Script->Properties.clear();
+				field("properties", entity.Script->Properties);
 			}
 			else if (name == "audio")
 			{
@@ -166,11 +234,28 @@ namespace Strata
 				field("volume", entity.Audio->Volume);
 				field("loop", entity.Audio->Loop);
 				field("play_on_start", entity.Audio->PlayOnStart);
+				field("spatial", entity.Audio->Spatial);
+				field("min_distance", entity.Audio->MinDistance);
+				field("max_distance", entity.Audio->MaxDistance);
 			}
 			else
 				throw std::runtime_error("Unknown component: " + std::string(name));
 			return true;
 		}
+	}
+
+	glm::vec3 ReadVector(lua_State* state, int index)
+	{
+		lua_pushvalue(state, index);
+		glm::vec3 result;
+		Read(state, result);
+		lua_pop(state, 1);
+		return result;
+	}
+
+	void PushVector(lua_State* state, const glm::vec3& value)
+	{
+		Push(state, value);
 	}
 
 	int ReadComponent(lua_State* state, Entity& entity, std::string_view name)

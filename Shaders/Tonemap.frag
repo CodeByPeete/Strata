@@ -5,11 +5,15 @@
 layout(location = 0) in vec2 v_UV;
 layout(location = 0) out vec4 o_Color;
 layout(binding = 0) uniform texture2D u_HDR;
+layout(binding = 1) uniform texture2D u_Bloom;
 layout(binding = 128) uniform sampler u_Linear;
 
 vec3 Filmic(vec2 uv)
 {
-	vec3 x = clamp(textureLod(sampler2D(u_HDR, u_Linear), uv, 0.0).rgb * u_Frame.Environment.y, 0.0, 1000.0);
+	vec3 radiance = textureLod(sampler2D(u_HDR, u_Linear), uv, 0.0).rgb;
+	if (u_Frame.Post.x > 0.0)
+		radiance += u_Frame.Post.x * textureLod(sampler2D(u_Bloom, u_Linear), uv, 0.0).rgb;
+	vec3 x = clamp(radiance * u_Frame.Environment.y, 0.0, 1000.0);
 	// ACES fitted curve followed by the sRGB transfer into a UNORM target.
 	vec3 mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 	return mix(12.92 * mapped, 1.055 * pow(mapped, vec3(1.0 / 2.4)) - 0.055, greaterThan(mapped, vec3(0.0031308)));

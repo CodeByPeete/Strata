@@ -1,0 +1,138 @@
+{
+  "Version": 1,
+  "Name": "Driftglass",
+  "Environment": {"Background": [0.006, 0.009, 0.038], "Sky": false, "Gradient": true, "Intensity": 0.68, "Exposure": 1.25, "Bloom": 0.24, "BloomThreshold": 0.75, "FogDensity": 0.012, "FogColor": [0.013, 0.018, 0.065], "ShadowSoftness": 0.018},
+  "Entities": [
+    {
+      "ID": 1,
+      "Name": "Broadcast",
+      "Transform": {"Position": [0, 15.1, 10.8], "Scale": [1, 1, 1]},
+      "Camera": {"Target": [0, 0, 0.25], "FOV": 40, "MinAspect": 1.777778}
+    },
+    {
+      "ID": 2,
+      "Name": "Moon",
+      "Transform": {"Position": [0, 0, 0], "Scale": [1, 1, 1]},
+      "Light": {"Color": [0.63, 0.69, 1], "Direction": [0.22, -1, -0.38], "Intensity": 1.6}
+    },
+    {
+      "ID": 3,
+      "Name": "Match",
+      "Transform": {"Position": [0, 0, 0], "Scale": [1, 1, 1]},
+      "Script": {"Source": "Scripts/Match.lua", "Properties": {"FirstTo": 5, "ComputerSpeed": 4.05, "LocalDuel": false}}
+    },
+    {
+      "ID": 4,
+      "Name": "Driftglass",
+      "Transform": {"Position": [0, 0, 0], "Scale": [1, 1, 1]},
+      "Mesh": {"Source": "Models/Arena.glb"}
+    },
+    {
+      "ID": 5,
+      "Name": "Old Port",
+      "Transform": {"Position": [0, 0, 0], "Scale": [1, 1, 1]},
+      "Mesh": {"Source": "Models/Skyline.glb"}
+    },
+    {
+      "ID": 6,
+      "Name": "Puck",
+      "Transform": {"Position": [0, 0.37, 0], "Scale": [0.72, 0.24, 0.72]},
+      "Mesh": {"Source": "Cylinder", "Color": [1, 0.72, 0.24], "Metallic": 0.29, "Roughness": 0.18, "Emission": [2, 0.92, 0.16]},
+      "RigidBody": {"Sphere": true, "Gravity": false, "LockRotation": true, "Friction": 0, "Restitution": 1},
+      "Audio": {"Source": "Audio/Tap.wav", "Spatial": true, "MinDistance": 10, "MaxDistance": 32}
+    },
+    {
+      "ID": 7,
+      "Name": "Puck light",
+      "Parent": 6,
+      "Transform": {"Position": [0, 2.9583333, 0]},
+      "Light": {"Type": "Point", "Color": [1, 0.44, 0.066], "Range": 2.7, "Intensity": 3}
+    },
+    {
+      "ID": 8,
+      "Name": "Serve",
+      "Transform": {"Position": [0, 0, 0], "Scale": [1, 1, 1]},
+      "Audio": {"Source": "Audio/Serve.wav", "Volume": 0.57}
+    },
+    {
+      "ID": 9,
+      "Name": "Goal",
+      "Transform": {"Position": [0, 0, 0], "Scale": [1, 1, 1]},
+      "Audio": {"Source": "Audio/Goal.wav", "Volume": 0.57}
+    },
+    {
+      "ID": 10,
+      "Name": "Tide",
+      "Transform": {"Position": [-5.85, 0.37, 0], "Scale": [1.54, 1.54, 1.54]},
+      "Mesh": {"Source": "Models/Striker.glb", "Color": [0.04, 0.92, 1]},
+      "RigidBody": {"Sphere": true, "Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 11,
+      "Name": "Tide gate",
+      "Transform": {"Position": [-8.22, 0.37, 0], "Scale": [0.75, 1, 3.54]},
+      "RigidBody": {"Dynamic": false, "Trigger": true}
+    },
+    {
+      "ID": 12,
+      "Name": "Tide light",
+      "Transform": {"Position": [-6.96, 2.1, 0], "Scale": [1, 1, 1]},
+      "Light": {"Type": "Point", "Color": [0.04, 0.92, 1], "Range": 6, "Intensity": 16}
+    },
+    {
+      "ID": 13,
+      "Name": "Tide post -1",
+      "Transform": {"Position": [-7.81, 0.37, -3.2], "Scale": [0.62, 2, 2.86]},
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 14,
+      "Name": "Tide post 1",
+      "Transform": {"Position": [-7.81, 0.37, 3.2], "Scale": [0.62, 2, 2.86]},
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 15,
+      "Name": "Tide rail",
+      "Transform": {"Position": [0, 0.37, -4.77], "Scale": [16, 2, 0.61]},
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 16,
+      "Name": "Flare",
+      "Transform": {"Position": [5.85, 0.37, 0], "Scale": [1.54, 1.54, 1.54]},
+      "Mesh": {"Source": "Models/Striker.glb", "Color": [1, 0.056, 0.19]},
+      "RigidBody": {"Sphere": true, "Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 17,
+      "Name": "Flare gate",
+      "Transform": {"Position": [8.22, 0.37, 0], "Scale": [0.75, 1, 3.54]},
+      "RigidBody": {"Dynamic": false, "Trigger": true}
+    },
+    {
+      "ID": 18,
+      "Name": "Flare light",
+      "Transform": {"Position": [6.96, 2.1, 0], "Scale": [1, 1, 1]},
+      "Light": {"Type": "Point", "Color": [1, 0.056, 0.19], "Range": 6, "Intensity": 16}
+    },
+    {
+      "ID": 19,
+      "Name": "Flare post -1",
+      "Transform": {"Position": [7.81, 0.37, -3.2], "Scale": [0.62, 2, 2.86]},
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 20,
+      "Name": "Flare post 1",
+      "Transform": {"Position": [7.81, 0.37, 3.2], "Scale": [0.62, 2, 2.86]},
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 1}
+    },
+    {
+      "ID": 21,
+      "Name": "Flare rail",
+      "Transform": {"Position": [0, 0.37, 4.77], "Scale": [16, 2, 0.61]},
+      "RigidBody": {"Dynamic": false, "Friction": 0, "Restitution": 1}
+    }
+  ]
+}

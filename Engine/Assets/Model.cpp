@@ -1,4 +1,5 @@
 #include "Model.h"
+#include "AnimationImport.h"
 #include "Scene/Scene.h"
 
 #define CGLTF_IMPLEMENTATION
@@ -10,6 +11,7 @@
 
 #include <glm/gtc/type_ptr.hpp>
 #include <climits>
+#include <cmath>
 #include <cstring>
 #include <unordered_map>
 
@@ -102,6 +104,41 @@ namespace Strata
 			std::unordered_map<const cgltf_image*, std::shared_ptr<Image>> m_Images;
 		};
 
+		// cgltf reads native scalar pointers during validation, including the index bounds check.
+		// Validate alignment and ranges with subtraction before those reads can take place.
+		void ValidateBuffers(const cgltf_data& data)
+		{
+			for (size_t i = 0; i < data.buffers_count; ++i)
+				if (!data.buffers[i].data)
+					throw std::runtime_error("Unresolved glTF buffer");
+			for (size_t i = 0; i < data.buffer_views_count; ++i)
+			{
+				const auto& view = data.buffer_views[i];
+				if (view.has_meshopt_compression)
+					throw std::runtime_error("Meshopt-compressed glTF is unsupported");
+				if (!view.buffer || view.offset > view.buffer->size || view.size > view.buffer->size - view.offset)
+					throw std::runtime_error("Out-of-range glTF buffer view");
+			}
+			for (size_t i = 0; i < data.accessors_count; ++i)
+			{
+				const auto& accessor = data.accessors[i];
+				auto size = cgltf_component_size(accessor.component_type);
+				auto element = cgltf_calc_size(accessor.type, accessor.component_type);
+				if (accessor.is_sparse)
+					throw std::runtime_error("Sparse glTF accessors are unsupported");
+				if (!size || !element || !accessor.count || accessor.count > UINT32_MAX)
+					throw std::runtime_error("Invalid glTF accessor layout");
+				const auto* view = accessor.buffer_view;
+				if (!view)
+					continue;
+				if (reinterpret_cast<uintptr_t>(cgltf_buffer_view_data(view)) % size ||
+					accessor.offset % size || accessor.stride % size || accessor.stride < element ||
+					accessor.offset > view->size || element > view->size - accessor.offset ||
+					accessor.count - 1 > (view->size - accessor.offset - element) / accessor.stride)
+					throw std::runtime_error("Misaligned or out-of-range glTF accessor");
+			}
+		}
+
 		Primitive ReadPrimitive(const cgltf_primitive& input, const glm::mat4& world, MaterialLoader& materials)
 		{
 			if (input.type != cgltf_primitive_type_triangles || input.has_draco_mesh_compression)
@@ -113,7 +150,13 @@ namespace Strata
 			if (!positions || positions->count > UINT32_MAX || positions->type != cgltf_type_vec3 ||
 				(normals && normals->type != cgltf_type_vec3) || (uv && uv->type != cgltf_type_vec2))
 				throw std::runtime_error("Invalid glTF vertex attributes");
-			const auto normalMatrix = glm::transpose(glm::inverse(glm::mat3(world)));
+			const glm::mat3 basis(world);
+			const bool mirror = glm::determinant(basis) < 0;
+			// A planar surface may still render when the third axis has zero scale.
+			glm::mat3 normalMatrix(glm::cross(basis[1], basis[2]), glm::cross(basis[2], basis[0]),
+				glm::cross(basis[0], basis[1]));
+			if (mirror)
+				normalMatrix = -normalMatrix;
 			mesh.Vertices.resize(positions->count);
 			for (size_t i = 0; i < positions->count; i++)
 			{
@@ -139,7 +182,6 @@ namespace Strata
 					throw std::runtime_error("Out of range glTF index");
 				mesh.Indices.push_back(uint32_t(index));
 			}
-			const bool mirror = glm::determinant(glm::mat3(world)) < 0;
 			for (size_t i = 0; i < count; i += 3)
 			{
 				if (mirror)
@@ -156,16 +198,23 @@ namespace Strata
 				}
 			}
 			for (auto& vertex : mesh.Vertices)
-				vertex.Normal = glm::length(vertex.Normal) > 0.000001f ?
-					glm::normalize(vertex.Normal) : glm::vec3(0, 1, 0);
+			{
+				// Cofactors and generated face normals scale with area. Preserve
+				// the direction of small triangles before normalizing.
+				float length = glm::length(vertex.Normal);
+				vertex.Normal = std::isfinite(length) && length > 1e-15f ?
+					vertex.Normal / length : glm::vec3(0, 1, 0);
+			}
 			if (input.material)
 			{
-				if (input.material->alpha_mode == cgltf_alpha_mode_blend)
-					throw std::runtime_error("Transparent BLEND materials are unsupported. Use MASK or OPAQUE.");
+				mesh.AlphaBlend = input.material->alpha_mode == cgltf_alpha_mode_blend;
+				mesh.DoubleSided = input.material->double_sided;
 				if (input.material->alpha_mode == cgltf_alpha_mode_mask)
 					mesh.AlphaCutoff = input.material->alpha_cutoff;
 				auto& pbr = input.material->pbr_metallic_roughness;
 				mesh.BaseColor = glm::make_vec4(pbr.base_color_factor);
+				if (!(mesh.BaseColor.a >= 0.0f && mesh.BaseColor.a <= 1.0f))
+					throw std::runtime_error("Expected glTF base color alpha in [0,1]");
 				mesh.Metallic = pbr.metallic_factor;
 				mesh.Roughness = pbr.roughness_factor;
 				mesh.Emission = glm::make_vec3(input.material->emissive_factor);
@@ -176,19 +225,27 @@ namespace Strata
 			return mesh;
 		}
 
-		void ReadNode(Model& model, const cgltf_node& node, MaterialLoader& materials, int depth)
+		void ReadNode(Model& model, const cgltf_data& data, const cgltf_node& node, MaterialLoader& materials, int depth)
 		{
 			if (depth > 256)
 				throw std::runtime_error("Excessive glTF node depth");
 			if (node.mesh)
 			{
-				glm::mat4 transform;
-				cgltf_node_transform_world(&node, glm::value_ptr(transform));
+				// Bake static transforms once. Animated primitives retain their local positions.
+				glm::mat4 transform(1);
+				if (model.Rig.Nodes.empty())
+					cgltf_node_transform_world(&node, glm::value_ptr(transform));
 				for (size_t i = 0; i < node.mesh->primitives_count; i++)
-					model.Primitives.push_back(ReadPrimitive(node.mesh->primitives[i], transform, materials));
+				{
+					const auto& primitive = node.mesh->primitives[i];
+					auto mesh = ReadPrimitive(primitive, transform, materials);
+					if (!model.Rig.Nodes.empty())
+						ReadInfluences(mesh, node, primitive, data);
+					model.Primitives.push_back(std::move(mesh));
+				}
 			}
 			for (size_t i = 0; i < node.children_count; i++)
-				ReadNode(model, *node.children[i], materials, depth + 1);
+				ReadNode(model, data, *node.children[i], materials, depth + 1);
 		}
 	}
 
@@ -210,29 +267,25 @@ namespace Strata
 		if (cgltf_parse_file(&options, path.string().c_str(), &data) != cgltf_result_success)
 			throw std::runtime_error("Cannot parse glTF: " + source);
 		std::unique_ptr<cgltf_data, decltype(&cgltf_free)> storage(data, cgltf_free);
-		if (cgltf_load_buffers(&options, data, path.string().c_str()) != cgltf_result_success ||
-			cgltf_validate(data) != cgltf_result_success)
+		if (cgltf_load_buffers(&options, data, path.string().c_str()) != cgltf_result_success)
 			throw std::runtime_error("Invalid glTF or missing buffers: " + source);
-
-		for (size_t i = 0; i < data->buffers_count; i++)
-			if (!data->buffers[i].data)
-				throw std::runtime_error("Unresolved glTF buffer: " + source);
-		for (size_t i = 0; i < data->buffer_views_count; i++)
-			if (data->buffer_views[i].has_meshopt_compression)
-				throw std::runtime_error("Meshopt-compressed glTF is unsupported: " + source);
+		ValidateBuffers(*data);
+		if (cgltf_validate(data) != cgltf_result_success)
+			throw std::runtime_error("Invalid glTF: " + source);
 
 		MaterialLoader materials(root, path.parent_path());
+		ReadRig(result.Rig, *data);
 		auto* scene = data->scene ? data->scene : data->scenes;
 		if (scene)
 		{
 			for (size_t i = 0; i < scene->nodes_count; i++)
-				ReadNode(result, *scene->nodes[i], materials, 0);
+				ReadNode(result, *data, *scene->nodes[i], materials, 0);
 		}
 		else
 		{
 			for (size_t i = 0; i < data->nodes_count; i++)
 				if (!data->nodes[i].parent)
-					ReadNode(result, data->nodes[i], materials, 0);
+					ReadNode(result, *data, data->nodes[i], materials, 0);
 		}
 		if (result.Primitives.empty())
 			throw std::runtime_error("glTF contains no meshes: " + source);

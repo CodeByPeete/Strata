@@ -1,0 +1,133 @@
+{
+  "Version": 1,
+  "Name": "Duskwing",
+  "Environment": {"Exposure": 0.95, "Intensity": 0.96, "Gradient": true, "Sky": false, "Background": [0.52, 0.092, 0.23], "ShadowSoftness": 0.012, "Bloom": 0.212, "BloomThreshold": 0.784, "Cascades": true, "FogDensity": 0.0045, "FogColor": [0.34, 0.1, 0.21]},
+  "Entities": [
+    {
+      "Name": "Chase",
+      "ID": 1,
+      "Camera": {"Target": [0, 3.8, -16], "FOV": 57, "MinAspect": 1.777778},
+      "Transform": {"Position": [0, 6.35, 7.2]}
+    },
+    {
+      "Name": "Sunlight",
+      "ID": 2,
+      "Light": {"Color": [1, 0.57, 0.34], "Intensity": 4.44, "Direction": [-0.71, -0.84, 0.84]}
+    },
+    {
+      "Name": "Kite",
+      "ID": 3,
+      "Script": {"Source": "Scripts/Flight.lua", "Properties": {"Cruise": false}},
+      "Transform": {"Position": [0, 4.4, 0]},
+      "Mesh": {"Source": "Models/Kite.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Launch",
+      "ID": 4,
+      "Audio": {"Source": "Audio/Launch.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Pass",
+      "ID": 5,
+      "Audio": {"Source": "Audio/Pass.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Miss",
+      "ID": 6,
+      "Audio": {"Source": "Audio/Miss.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Arrival",
+      "ID": 7,
+      "Audio": {"Source": "Audio/Arrival.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Sunset",
+      "ID": 8,
+      "Transform": {"Position": [28, 32, -180], "Scale": [32, 32, 1]},
+      "Mesh": {"Source": "Models/Sunset.glb", "Metallic": 1, "Roughness": 1, "Emission": [5.5, 2.44, 0.42]}
+    },
+    {
+      "Name": "Reach 1",
+      "ID": 9,
+      "Transform": {"Position": [0, 0, 0]},
+      "Mesh": {"Source": "Models/Coast.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Reach 2",
+      "ID": 10,
+      "Transform": {"Position": [0, 0, -72]},
+      "Mesh": {"Source": "Models/Coast.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Reach 3",
+      "ID": 11,
+      "Transform": {"Position": [0, 0, -144]},
+      "Mesh": {"Source": "Models/Coast.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Reach 4",
+      "ID": 12,
+      "Transform": {"Position": [0, 0, -216]},
+      "Mesh": {"Source": "Models/Coast.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Hoop 1",
+      "ID": 13,
+      "Transform": {"Position": [0, 4.4, -24]},
+      "Mesh": {"Source": "Models/Hoop.glb", "Metallic": 1, "Roughness": 1, "Emission": [0.135, 0.059, 0.006]}
+    },
+    {
+      "Name": "Hoop 2",
+      "ID": 14,
+      "Transform": {"Position": [3.8, 4.4, -56]},
+      "Mesh": {"Source": "Models/Hoop.glb", "Metallic": 1, "Roughness": 1, "Emission": [0.135, 0.059, 0.006]}
+    },
+    {
+      "Name": "Hoop 3",
+      "ID": 15,
+      "Transform": {"Position": [4.9, 6.7, -88]},
+      "Mesh": {"Source": "Models/Hoop.glb", "Metallic": 1, "Roughness": 1, "Emission": [0.135, 0.059, 0.006]}
+    },
+    {
+      "Name": "Hoop 4",
+      "ID": 16,
+      "Transform": {"Position": [-1.5, 6.4, -120]},
+      "Mesh": {"Source": "Models/Hoop.glb", "Metallic": 1, "Roughness": 1, "Emission": [0.135, 0.059, 0.006]}
+    },
+    {
+      "Name": "Hoop 5",
+      "ID": 17,
+      "Transform": {"Position": [-4.6, 4.1, -152]},
+      "Mesh": {"Source": "Models/Hoop.glb", "Metallic": 1, "Roughness": 1, "Emission": [0.135, 0.059, 0.006]}
+    },
+    {
+      "Name": "Jet -1",
+      "ID": 18,
+      "Mesh": {"Source": "Sphere", "Color": [0, 0.62, 0.65], "Emission": [0.18, 2.4, 2.72]},
+      "Transform": {"Position": [-0.593, 4.494, 1.12], "Scale": [0.12, 0.12, 0.58]}
+    },
+    {
+      "Name": "Jet 1",
+      "ID": 19,
+      "Mesh": {"Source": "Sphere", "Color": [0, 0.62, 0.65], "Emission": [0.18, 2.4, 2.72]},
+      "Transform": {"Position": [0.593, 4.494, 1.12], "Scale": [0.12, 0.12, 0.58]}
+    },
+    {
+      "Name": "Stratosphere",
+      "ID": 20,
+      "Mesh": {"Source": "Models/Cirrus.glb", "Metallic": 1, "Roughness": 1, "Emission": [0.76, 0.21, 0.08]}
+    },
+    {
+      "Name": "Stars",
+      "ID": 21,
+      "Mesh": {"Source": "Models/Stars.glb", "Metallic": 1, "Roughness": 1, "Visible": false}
+    },
+    {
+      "Name": "Glow",
+      "ID": 22,
+      "Light": {"Type": "Point", "Color": [0.109, 0.71, 1], "Intensity": 2.2, "Range": 3},
+      "Transform": {"Position": [0, 4.4, 1.8]}
+    }
+  ]
+}

@@ -121,6 +121,76 @@ namespace Strata
 			ImGui::PopID();
 			return edited;
 		}
+
+		bool AddProperty(ScriptProperties& properties, std::string& name)
+		{
+			if (properties.size() == ScriptComponent::MaxProperties)
+				return false;
+			if (UI::Action(Icons::Plus, "Add script property", false, -1))
+			{
+				name.clear();
+				ImGui::OpenPopup("New property");
+			}
+			if (!ImGui::BeginPopup("New property"))
+				return false;
+
+			ImGui::SetNextItemWidth(204);
+			ImGui::InputTextWithHint("##Name", "Property name", &name);
+			bool valid = ScriptComponent::ValidKey(name);
+			if (!valid)
+				ImGui::TextDisabled("Use a Lua identifier, up to 64 bytes");
+			else if (properties.contains(name))
+				ImGui::TextDisabled("Name already in use");
+			ImGui::BeginDisabled(!valid || properties.contains(name));
+			auto add = [&](const char* label, ScriptProperty value)
+			{
+				if (!ImGui::MenuItem(label))
+					return false;
+				properties.emplace(name, std::move(value));
+				return true;
+			};
+			bool edited = add("Number", 0.0);
+			edited |= add("Boolean", false);
+			edited |= add("Text", std::string{});
+			ImGui::EndDisabled();
+			ImGui::EndPopup();
+			return edited;
+		}
+
+		bool EditProperties(ScriptProperties& properties, std::string& name)
+		{
+			bool edited = false;
+			ImGui::PushID("Properties");
+			for (auto it = properties.begin(); it != properties.end();)
+			{
+				auto& [key, property] = *it;
+				ImGui::PushID(key.c_str());
+				ImGui::AlignTextToFramePadding();
+				UI::Truncate(key, UI::Muted, 77);
+				UI::Tooltip(key.c_str());
+				ImGui::SameLine(83);
+				float width = std::max(32.0f, ImGui::GetContentRegionAvail().x - 34);
+				ImGui::SetNextItemWidth(width);
+				if (auto* value = std::get_if<double>(&property))
+					edited |= ImGui::InputDouble("##Value", value, 0, 0, "%.9g");
+				else if (auto* pressed = std::get_if<bool>(&property))
+					edited |= ImGui::Checkbox("##Value", pressed);
+				else
+					edited |= ImGui::InputText("##Value", &std::get<std::string>(property));
+				ImGui::SameLine(88 + width);
+				if (UI::Button(Icons::X, "Remove property", false, { 24, 24 }))
+				{
+					it = properties.erase(it);
+					edited = true;
+				}
+				else
+					++it;
+				ImGui::PopID();
+			}
+			edited |= AddProperty(properties, name);
+			ImGui::PopID();
+			return edited;
+		}
 	}
 
 	bool Editor::SourceField(const char* label, std::string& value, AssetType type)
@@ -180,7 +250,18 @@ namespace Strata
 			if (!settings.Sky)
 				edited |= Check("Gradient", settings.Gradient);
 			edited |= Check("Shadows", settings.Shadows);
+			if (settings.Shadows)
+			{
+				edited |= Check("Cascades", settings.Cascades);
+				edited |= Scalar("Softness", settings.ShadowSoftness, 0, 0.1f);
+			}
 			edited |= Check("SSAO", settings.SSAO);
+			edited |= Scalar("Bloom", settings.Bloom, 0, 2);
+			if (settings.Bloom > 0)
+				edited |= Scalar("Threshold", settings.BloomThreshold, 0, 8);
+			edited |= Scalar("Fog", settings.FogDensity, 0, 0.5f);
+			if (settings.FogDensity > 0)
+				edited |= Color("Fog color", settings.FogColor, true);
 		}
 		if (edited)
 		{
@@ -220,10 +301,16 @@ namespace Strata
 		bool edited = ImGui::InputText("##Name", &entity.Name);
 		ImGui::PopFont();
 		ImGui::SameLine();
-		if (UI::Button(Icons::Package, "Save as prefab"))
+		if (UI::Button(Icons::Package, "Save entity and children as prefab"))
 			SavePrefab(scene);
 
-		if (Section("Transform", Icons::ArrowsOutCardinal, m_Bold))
+		if (auto* parent = scene.Find(entity.Parent))
+		{
+			Field("Parent");
+			UI::Truncate(parent->Name, UI::Accent, ImGui::GetContentRegionAvail().x);
+			UI::Tooltip("Position, rotation, scale, camera target and light direction are relative to this parent");
+		}
+		if (Section(entity.Parent ? "Local transform" : "Transform", Icons::ArrowsOutCardinal, m_Bold))
 		{
 			edited |= Vector("Position", entity.Transform.Position);
 			edited |= Vector("Rotation", entity.Transform.Rotation, 0.5f);
@@ -253,6 +340,47 @@ namespace Strata
 				edited = true;
 			}
 			edited |= Check("Visible", mesh.Visible);
+			if (!m_PickingModels.contains(mesh.Source))
+				ValidateAsset(AssetType::Mesh, mesh.Source);
+			if (auto model = m_PickingModels.find(mesh.Source); model != m_PickingModels.end())
+			{
+				const auto& clips = model->second.Rig.Clips;
+				if (clips.empty() && mesh.Animation.empty())
+					return;
+				Field("Clip");
+				if (ImGui::BeginCombo("##Clip", mesh.Animation.empty() ? "Rest pose" : mesh.Animation.c_str()))
+				{
+					auto choose = [&](const std::string& name)
+					{
+						if (ImGui::Selectable(name.empty() ? "Rest pose" : name.c_str(), mesh.Animation == name))
+						{
+							mesh.Animation = name;
+							mesh.AnimationTime = 0;
+							edited = true;
+						}
+					};
+					choose({});
+					for (const auto& clip : clips)
+						choose(clip.Name);
+					ImGui::EndCombo();
+				}
+				for (const auto& clip : clips)
+				{
+					if (clip.Name != mesh.Animation)
+						continue;
+					if (clip.Duration > 0)
+					{
+						float time = float(std::clamp(mesh.AnimationTime, 0.0, double(clip.Duration)));
+						if (Scalar("Time (s)", time, 0, clip.Duration))
+						{
+							mesh.AnimationTime = time;
+							edited = true;
+						}
+					}
+					edited |= Scalar("Speed", mesh.AnimationSpeed, -4, 4);
+					edited |= Check("Loop", mesh.AnimationLoop);
+				}
+			}
 		});
 		if (entity.Mesh && Section("Material", Icons::Palette, m_Bold))
 		{
@@ -265,6 +393,16 @@ namespace Strata
 		component("Rigid body", Icons::Atom, entity.RigidBody, [&](RigidBodyComponent& body)
 		{
 			edited |= Check("Dynamic", body.Dynamic);
+			edited |= Check("Trigger", body.Trigger);
+			if (body.Dynamic)
+			{
+				edited |= Check("Gravity", body.Gravity);
+				if (Check("Lock spin", body.LockRotation))
+				{
+					body.AngularVelocity = glm::vec3(0);
+					edited = true;
+				}
+			}
 			Field("Collider");
 			int shape = body.Sphere ? 1 : 0;
 			if (ImGui::Combo("##Shape", &shape, "Box\0Sphere\0"))
@@ -277,29 +415,68 @@ namespace Strata
 			edited |= Scalar("Friction", body.Friction, 0, 2);
 			edited |= Scalar("Bounce", body.Restitution);
 			edited |= Vector("Velocity", body.Velocity);
+			if (body.Dynamic && !body.LockRotation)
+				edited |= Vector("Spin rad/s", body.AngularVelocity);
 		});
 		component("Camera", Icons::VideoCamera, entity.Camera, [&](CameraComponent& camera)
 		{
 			edited |= Check("Primary", camera.Primary);
-			edited |= Vector("Target", camera.Target);
+			edited |= Vector(entity.Parent ? "Local aim" : "Target", camera.Target);
 			edited |= Scalar("FOV", camera.FOV, 1, 178);
+			edited |= Scalar("Min aspect", camera.MinAspect, 0, 8);
+			UI::Tooltip("Keep this width / height ratio in view on narrower displays. Zero disables.");
 			if (UI::Action(Icons::Camera, "Match editor view", false, -1))
 			{
-				camera.Target = Camera.Target;
+				const auto inverse = glm::inverse(scene.WorldMatrix(entity.Parent));
+				camera.Target = inverse * glm::vec4(Camera.Target, 1);
 				camera.FOV = Camera.FOV;
-				entity.Transform.Position = Camera.Position;
+				camera.MinAspect = Camera.MinAspect;
+				entity.Transform.Position = inverse * glm::vec4(Camera.Position, 1);
 				edited = true;
 			}
 		});
-		component("Directional light", Icons::Sun, entity.Light, [&](LightComponent& light)
+		component("Light", Icons::Sun, entity.Light, [&](LightComponent& light)
 		{
+			Field("Type");
+			if (ImGui::BeginCombo("##LightType", LightTypeName(light.Type)))
+			{
+				for (auto type : { LightType::Directional, LightType::Point, LightType::Spot })
+				{
+					if (ImGui::Selectable(LightTypeName(type), light.Type == type))
+					{
+						light.Type = type;
+						edited = true;
+					}
+				}
+				ImGui::EndCombo();
+			}
 			edited |= Color("Color", light.Color);
-			edited |= Scalar("Intensity", light.Intensity, 0, 24);
-			edited |= Vector("Direction", light.Direction);
+			edited |= Scalar("Intensity", light.Intensity, 0, light.Type == LightType::Directional ? 24 : 200);
+			if (light.Type != LightType::Point)
+				edited |= Vector(entity.Parent ? "Local dir." : "Direction", light.Direction);
+			if (light.Type != LightType::Directional)
+				edited |= Scalar("Range", light.Range, 0.01f, 100);
+			if (light.Type == LightType::Spot)
+			{
+				if (Scalar("Inner", light.InnerAngle, 0, 89))
+				{
+					light.OuterAngle = std::max(light.InnerAngle + 0.1f, light.OuterAngle);
+					edited = true;
+				}
+				if (Scalar("Outer", light.OuterAngle, 0.1f, 89.9f))
+				{
+					light.InnerAngle = std::min(light.InnerAngle, light.OuterAngle - 0.1f);
+					edited = true;
+				}
+			}
 		});
 		component("Lua script", Icons::FileCode, entity.Script, [&](ScriptComponent& script)
 		{
+			auto previous = script.Source;
 			edited |= SourceField("Source", script.Source, AssetType::Script);
+			if (script.Source != previous)
+				script.Properties.clear();
+			edited |= EditProperties(script.Properties, m_PropertyName);
 		});
 		component("Audio source", Icons::SpeakerHigh, entity.Audio, [&](AudioComponent& audio)
 		{
@@ -307,6 +484,16 @@ namespace Strata
 			edited |= Scalar("Volume", audio.Volume);
 			edited |= Check("Loop", audio.Loop);
 			edited |= Check("Auto play", audio.PlayOnStart);
+			edited |= Check("Spatial", audio.Spatial);
+			if (audio.Spatial)
+			{
+				Field("Near (m)");
+				edited |= ImGui::DragFloat("##Near", &audio.MinDistance, 0.05f, 0.001f, audio.MaxDistance - 0.001f,
+					"%.3f", ImGuiSliderFlags_AlwaysClamp);
+				Field("Far (m)");
+				edited |= ImGui::DragFloat("##Far", &audio.MaxDistance, 0.1f, audio.MinDistance + 0.001f, 1e6f,
+					"%.3f", ImGuiSliderFlags_AlwaysClamp);
+			}
 		});
 
 		ImGui::Dummy({ 1, 2 });
@@ -315,10 +502,13 @@ namespace Strata
 		if (ImGui::BeginPopup("Component list"))
 		{
 			if (ImGui::MenuItem("Mesh", nullptr, false, !entity.Mesh)) entity.Mesh.emplace();
-			if (ImGui::MenuItem("Rigid body", nullptr, false, !entity.RigidBody)) entity.RigidBody.emplace();
+			if (ImGui::MenuItem("Rigid body", nullptr, false, !entity.RigidBody && entity.Parent == 0))
+				entity.RigidBody.emplace();
+			if (entity.Parent && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+				ImGui::SetTooltip("Detach to scene before adding a rigid body");
 			if (ImGui::MenuItem("Camera", nullptr, false, !entity.Camera))
 				entity.Camera = { entity.Transform.Position + glm::vec3(0, 0, -1), Camera.FOV, false };
-			if (ImGui::MenuItem("Directional light", nullptr, false, !entity.Light)) entity.Light.emplace();
+			if (ImGui::MenuItem("Light", nullptr, false, !entity.Light)) entity.Light.emplace();
 			auto source = [&](const char* title, AssetType type, bool enabled)
 			{
 				if (ImGui::BeginMenu(title, enabled))

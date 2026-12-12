@@ -1,7 +1,7 @@
 #include "Simulation/AudioSystem.h"
+#include "Simulation/Simulation.h"
 
 #include <algorithm>
-#include <array>
 #include <stdexcept>
 
 namespace Strata
@@ -25,6 +25,8 @@ namespace Strata
 		auto result = ma_sound_init_from_file(engine, path.c_str(), MA_SOUND_FLAG_NO_SPATIALIZATION, nullptr, nullptr, &Sound);
 #endif
 		CheckAudio(result, "Loading audio " + Source);
+		ma_sound_set_positioning(&Sound, ma_positioning_relative);
+		ma_sound_set_attenuation_model(&Sound, ma_attenuation_model_linear);
 	}
 
 	AudioSystem::Voice::~Voice()
@@ -43,7 +45,7 @@ namespace Strata
 	{
 	}
 
-	ma_sound& AudioSystem::GetSound(const Entity& entity)
+	ma_sound& AudioSystem::GetSound(const Scene& scene, const Entity& entity)
 	{
 		if (!entity.Audio)
 			throw std::runtime_error("No audio on " + entity.Name);
@@ -53,7 +55,8 @@ namespace Strata
 			auto engine = std::make_unique<ma_engine>();
 			auto config = ma_engine_config_init();
 			config.channels = 2;
-			config.sampleRate = 48000;
+			config.sampleRate = Simulation::SampleRate;
+			config.noAutoStart = m_Paused ? MA_TRUE : MA_FALSE;
 			if (!m_UseDevice || ma_engine_init(&config, engine.get()) != MA_SUCCESS)
 			{
 				m_UseDevice = false;
@@ -72,6 +75,16 @@ namespace Strata
 		auto& sound = voice->second.Sound;
 		ma_sound_set_volume(&sound, audio.Volume);
 		ma_sound_set_looping(&sound, audio.Loop ? MA_TRUE : MA_FALSE);
+		if (audio.Spatial)
+		{
+			// Transform into the exact camera basis, including its alternate up
+			// vector for vertical views. Miniaudio uses a right-handed -Z front.
+			auto position = m_ListenerView * scene.WorldMatrix(entity.ID)[3];
+			ma_sound_set_position(&sound, position.x, position.y, position.z);
+			ma_sound_set_min_distance(&sound, audio.MinDistance);
+			ma_sound_set_max_distance(&sound, audio.MaxDistance);
+		}
+		ma_sound_set_spatialization_enabled(&sound, audio.Spatial ? MA_TRUE : MA_FALSE);
 		if (inserted && audio.PlayOnStart)
 			Start(sound);
 		return sound;
@@ -79,6 +92,7 @@ namespace Strata
 
 	void AudioSystem::Sync(const Scene& scene)
 	{
+		m_ListenerView = ViewCamera::FromScene(scene).View();
 		std::erase_if(m_Voices, [&](const auto& pair)
 		{
 			auto* entity = scene.Find(pair.first);
@@ -87,7 +101,7 @@ namespace Strata
 		for (const auto& [id, entity] : scene.Entities)
 		{
 			if (entity.Audio)
-				GetSound(entity);
+				GetSound(scene, entity);
 		}
 	}
 
@@ -97,9 +111,9 @@ namespace Strata
 		CheckAudio(ma_sound_start(&sound), "Playing audio");
 	}
 
-	void AudioSystem::Play(const Entity& entity)
+	void AudioSystem::Play(const Scene& scene, const Entity& entity)
 	{
-		Start(GetSound(entity));
+		Start(GetSound(scene, entity));
 	}
 
 	void AudioSystem::Stop(EntityID id)
@@ -113,19 +127,22 @@ namespace Strata
 	{
 		if (m_UseDevice && m_Engine)
 			CheckAudio(paused ? ma_engine_stop(m_Engine.get()) : ma_engine_start(m_Engine.get()), "Changing audio playback");
+		m_Paused = paused;
 	}
 
-	void AudioSystem::MixOffline(uint32_t frames)
+	bool AudioSystem::MixOffline(std::span<float> samples)
 	{
-		if (m_UseDevice || !m_Engine)
-			return;
-
-		std::array<float, 1024 * 2> samples;
-		while (frames > 0)
+		if (m_UseDevice)
+			return false;
+		if (!m_Engine)
 		{
-			uint32_t count = std::min(frames, 1024u);
-			CheckAudio(ma_engine_read_pcm_frames(m_Engine.get(), samples.data(), count, nullptr), "Mixing audio");
-			frames -= count;
+			std::fill(samples.begin(), samples.end(), 0.0f);
+			return true;
 		}
+		ma_uint64 read = 0;
+		CheckAudio(ma_engine_read_pcm_frames(m_Engine.get(), samples.data(), samples.size() / 2, &read), "Mixing audio");
+		// Finishing or detaching the last voice can leave part of a tick silent.
+		std::fill(samples.begin() + read * 2, samples.end(), 0.0f);
+		return true;
 	}
 }

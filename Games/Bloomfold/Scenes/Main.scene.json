@@ -1,0 +1,104 @@
+{
+  "Version": 1,
+  "Name": "Bloomfold",
+  "Environment": {"Exposure": 0.91, "Intensity": 1.07, "Gradient": true, "Sky": false, "Background": [0.16, 0.41, 0.42], "ShadowSoftness": 0.018, "Bloom": 0.091},
+  "Entities": [
+    {
+      "Name": "Camera",
+      "ID": 1,
+      "Camera": {"Target": [0, 0.2, 0], "FOV": 24, "MinAspect": 1.777778},
+      "Transform": {"Position": [4, 14.4, 12.6]}
+    },
+    {
+      "Name": "Sunlight",
+      "ID": 2,
+      "Light": {"Color": [1, 0.83, 0.62], "Intensity": 4.28, "Direction": [0.5, -1, -0.28]}
+    },
+    {
+      "Name": "Orchard",
+      "ID": 3,
+      "Script": {"Source": "Scripts/Garden.lua", "Properties": {"StartGarden": 1}},
+      "Mesh": {"Source": "Models/Garden.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Pip",
+      "ID": 4,
+      "Transform": {"Position": [-1.48, 0, 1.48], "Scale": [1.17, 1.17, 1.17], "Rotation": [0, 16, 0]},
+      "Mesh": {"Source": "Models/Pip.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Guide",
+      "ID": 5,
+      "Mesh": {"Source": "Models/Guide.glb", "Metallic": 1, "Roughness": 1, "Visible": false}
+    },
+    {
+      "Name": "Hop",
+      "ID": 6,
+      "Audio": {"Source": "Audio/Hop.wav", "Volume": 0.66, "Spatial": true, "MinDistance": 17.0}
+    },
+    {
+      "Name": "Chime",
+      "ID": 7,
+      "Audio": {"Source": "Audio/Chime.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Undo",
+      "ID": 8,
+      "Audio": {"Source": "Audio/Undo.wav", "Volume": 0.66}
+    },
+    {
+      "Name": "Preview 1",
+      "ID": 9,
+      "Transform": {"Position": [-1.48, 0, 1.48], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Step.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Preview 2",
+      "ID": 10,
+      "Transform": {"Position": [0.0, 0, 1.48], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Step.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Preview 3",
+      "ID": 11,
+      "Transform": {"Position": [0.0, 0, 0.0], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Step.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Preview 4",
+      "ID": 12,
+      "Transform": {"Position": [-1.48, 0, 0.0], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Step.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Preview 5",
+      "ID": 13,
+      "Transform": {"Position": [-1.48, 0, -1.48], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Step.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Preview 6",
+      "ID": 14,
+      "Transform": {"Position": [0.0, 0, -1.48], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Step.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Preview 7",
+      "ID": 15,
+      "Transform": {"Position": [1.48, 0, -1.48], "Scale": [1.48, 1, 1.48]},
+      "Mesh": {"Source": "Models/Sun.glb", "Metallic": 1, "Roughness": 1}
+    },
+    {
+      "Name": "Lamp -1",
+      "ID": 16,
+      "Light": {"Type": "Point", "Range": 3, "Color": [1, 0.57, 0.18], "Intensity": 0.9},
+      "Transform": {"Position": [-3.85, 0.83, -2.58]}
+    },
+    {
+      "Name": "Lamp 1",
+      "ID": 17,
+      "Light": {"Type": "Point", "Range": 3, "Color": [1, 0.57, 0.18], "Intensity": 0.9},
+      "Transform": {"Position": [3.85, 0.83, -2.58]}
+    }
+  ]
+}

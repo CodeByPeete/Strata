@@ -14,6 +14,7 @@ faces = defaultdict(list)
 # Colors are authored in sRGB. Export linear material factors, with a lightly
 # stippled base texture on painted surfaces.
 palette = {
+    "glass": "a5eaff", "pane": "ffffff",
     "ivory": "fff1ce", "coral": "ee4633", "red": "aa2c26", "timber": "814532",
     "oak": "cd8453", "slate": "24405b", "night": "14283f", "brass": "efa341",
     "window": "268dba", "chalk": "f8edd2", "granite": "667794", "stone": "8798ab",
@@ -24,7 +25,7 @@ palette = {
 }
 
 
-def png():
+def png(alpha=None):
     def block(tag, data):
         return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
 
@@ -33,8 +34,56 @@ def png():
         rows.append(0)
         for x in range(32):
             rows.extend([rng.randrange(232, 256) - (y % 8 == 0) * 9] * 3)
-    return (b"\x89PNG\r\n\x1a\n" + block(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, 2, 0, 0, 0))
+            if alpha is not None:
+                rows.append(alpha)
+    color_type = 2 if alpha is None else 6
+    return (b"\x89PNG\r\n\x1a\n" + block(b"IHDR", struct.pack(">IIBBBBB", 32, 32, 8, color_type, 0, 0, 0))
             + block(b"IDAT", zlib.compress(bytes(rows))) + block(b"IEND", b""))
+
+
+def animate_pennant(document, pack):
+    # A strip on a chain of five joints. Intermediate columns blend between their neighbors.
+    positions, joints, weights = [], [], []
+    for segment in range(16):
+        for index, edge in ((0, -1), (1, -1), (1, 1), (0, -1), (1, 1), (0, 1)):
+            t = (segment + index) / 16
+            positions.append((0.88 * t, 5.61 + (0.17 - 0.145 * t) * edge, 0))
+            joint = min(int(t * 4), 3)
+            blend = t * 4 - joint
+            joints.append((joint, joint + 1, 0, 0))
+            weights.append((1 - blend, blend, 0, 0))
+
+    attributes = dict(POSITION=pack(positions, "VEC3"), JOINTS_0=pack(joints, "VEC4", True),
+                      WEIGHTS_0=pack(weights, "VEC4"))
+    fabric = dict(name="Signal red", doubleSided=True, emissiveFactor=[0.35, 0.015, 0.01],
+                  pbrMetallicRoughness=dict(baseColorFactor=[1, 0.04, 0.02, 1], metallicFactor=0, roughnessFactor=0.8))
+    document["materials"].append(fabric)
+    document["meshes"].append(dict(primitives=[dict(attributes=attributes, material=len(document["materials"]) - 1)]))
+    document["nodes"].append(dict(name="Pennant", mesh=1, skin=0))
+    document["scenes"][0]["nodes"].extend([1, 2])
+
+    bind = []
+    for i in range(5):
+        node = dict(name=f"Fold {i}", translation=[0.22, 0, 0] if i else [0, 5.61, 0])
+        if i < 4:
+            node["children"] = [3 + i]
+        document["nodes"].append(node)
+        bind.append((1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -i * 0.22, -5.61, 0, 1))
+    document["skins"] = [dict(joints=list(range(2, 7)), inverseBindMatrices=pack(bind, "MAT4"))]
+
+    clips = []
+    for name, duration, flex in (("Breeze", 1.65, 0.14), ("Gale", 0.9, 0.25)):
+        times = pack([(duration * i / 16,) for i in range(17)], "SCALAR")
+        samplers, channels = [], []
+        for i in range(5):
+            keys = []
+            for frame in range(17):
+                angle = flex * sin(tau * frame / 16 - i * 1.25)
+                keys.append((0, 0.8 * sin(angle), 0.6 * sin(angle), cos(angle)))
+            samplers.append(dict(input=times, output=pack(keys, "VEC4")))
+            channels.append(dict(sampler=i, target=dict(node=i + 2, path="rotation")))
+        clips.append(dict(name=name, channels=channels, samplers=samplers))
+    document["animations"] = clips
 
 
 def write(name):
@@ -47,11 +96,13 @@ def write(name):
         data.extend(bytes(-len(data) % 4))
         return len(views) - 1
 
-    def attribute(values, vector):
-        fmt = "<" + "f" * vector
+    def pack(values, kind, byte=False):
+        fmt = "<" + ("B" if byte else "f") * len(values[0])
         index = store(b"".join(struct.pack(fmt, *v) for v in values))
-        accessors.append(dict(bufferView=index, componentType=5126, count=len(values), type=f"VEC{vector}",
-                              min=list(map(min, zip(*values))), max=list(map(max, zip(*values)))))
+        entry = dict(bufferView=index, componentType=5121 if byte else 5126, count=len(values), type=kind)
+        if kind in ("VEC3", "VEC2", "SCALAR"):
+            entry.update(min=list(map(min, zip(*values))), max=list(map(max, zip(*values))))
+        accessors.append(entry)
         return len(accessors) - 1
 
     for key, vertices in faces.items():
@@ -63,16 +114,32 @@ def write(name):
         mat = dict(name=key, pbrMetallicRoughness=pbr)
         if key in ("window", "water", "cloud", "foam", "aqua", "pearl"):
             mat["emissiveFactor"] = [c * 0.28 for c in color]
+        if key in ("glass", "pane"):
+            mat["alphaMode"] = "BLEND"
+            pbr["baseColorFactor"][3] = 0.16 if key == "glass" else 0.75
+            pbr["roughnessFactor"] = 0.18
         materials.append(mat)
         texcoords = [(0, 0), (0, 1), (1, 0)] * (len(vertices) // 3)
-        primitives.append(dict(attributes=dict(POSITION=attribute(vertices, 3), TEXCOORD_0=attribute(texcoords, 2)),
+        primitives.append(dict(attributes=dict(POSITION=pack(vertices, "VEC3"), TEXCOORD_0=pack(texcoords, "VEC2")),
                                material=len(materials) - 1))
 
-    image = store(png())
+    # The pane multiplies 2/3 texture alpha by 3/4 material alpha for half opacity.
+    image = store(png(170 if name == "Glass" else None))
     document = dict(asset=dict(version="2.0", generator="Strata"), scene=0, scenes=[dict(nodes=[0])],
                     nodes=[dict(name=name, mesh=0)], meshes=[dict(primitives=primitives)], materials=materials,
                     accessors=accessors, bufferViews=views, buffers=[dict(byteLength=len(data))],
                     images=[dict(bufferView=image, mimeType="image/png")], textures=[dict(source=0)])
+
+    if name == "Lighthouse":
+        animate_pennant(document, pack)
+    if name == "Clouds":
+        times = pack([(i / 4,) for i in range(33)], "SCALAR")
+        offsets = pack([(0.21 * sin(i * tau / 32), 0.12 * sin(i * tau / 16), 0) for i in range(33)], "VEC3")
+        sampler = dict(input=times, output=offsets)
+        channel = dict(sampler=0, target=dict(node=0, path="translation"))
+        document["animations"] = [dict(name="Drift", channels=[channel], samplers=[sampler])]
+
+    document["buffers"][0]["byteLength"] = len(data)
     text = json.dumps(document, separators=(",", ":")).encode()
     text += b" " * (-len(text) % 4)
     header = struct.pack("<4sIIII", b"glTF", 2, 28 + len(text) + len(data), len(text), 0x4e4f534a)
@@ -197,6 +264,7 @@ def tower():
     band("coral", 3.59, 0.62, 0.22)
     band("brass", 3.81, 0.65, 0.07)
     band("night", 3.88, 0.62, 0.07)
+    join("glass", ring(0, 3.95, 0, 0.564, 12), ring(0, 4.65, 0, 0.564, 12))
     for i in range(12):
         a = i*tau/12
         drum("night", 0.564*cos(a), 3.94, 0.564*sin(a), 0.036, 0.75, sides=7)
@@ -211,8 +279,6 @@ def tower():
     band("brass", 5.22, 0.22, 0.09, 0.13)
     band("night", 5.31, 0.047, 0.49)
     stone("brass", 0, 5.8, 0, 0.08, 0.15)
-    tri("coral", (0, 5.78, 0), (0, 5.48, 0), (0.74, 5.59, 0))
-    tri("red", (0, 5.78, 0), (0.74, 5.59, 0), (0, 5.48, 0))
     block("slate", 0, 0.71, 0.855, 0.51, 0.95, 0.12)
     block("oak", 0, 0.68, 0.93, 0.39, 0.86, 0.06)
     block("brass", 0.12, 0.67, 0.98, 0.07, 0.07, 0.06)
@@ -280,3 +346,6 @@ if __name__ == "__main__":
     garden()
     water()
     clouds()
+    # Reusable one-meter, half-opacity pane facing positive Z.
+    quad("pane", (-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0))
+    write("Glass")

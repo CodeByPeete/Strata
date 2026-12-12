@@ -4,6 +4,7 @@
 
 #include <miniaudio.h>
 #include <memory>
+#include <span>
 
 namespace Strata
 {
@@ -12,9 +13,9 @@ namespace Strata
 	public:
 		AudioSystem(const std::filesystem::path& root, bool useDevice);
 		void Sync(const Scene& scene);
-		void Play(const Entity& entity);
+		void Play(const Scene& scene, const Entity& entity);
 		void Stop(EntityID id);
-		void MixOffline(uint32_t frames);
+		bool MixOffline(std::span<float> samples);
 		void SetPaused(bool paused);
 
 	private:
@@ -29,11 +30,13 @@ namespace Strata
 			Voice& operator=(const Voice&) = delete;
 		};
 
-		ma_sound& GetSound(const Entity& entity);
+		ma_sound& GetSound(const Scene& scene, const Entity& entity);
 		static void Start(ma_sound& sound);
 
 		std::filesystem::path m_Root;
 		bool m_UseDevice;
+		bool m_Paused = false;
+		glm::mat4 m_ListenerView{ 1.0f };
 		struct EngineDeleter
 		{
 			void operator()(ma_engine* engine) const;

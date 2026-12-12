@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cctype>
 #include <fstream>
+#include <map>
 #include <random>
 #include <set>
 
@@ -25,11 +26,21 @@ namespace Strata
 		};
 		if (!scene.Environment.HDRI.empty())
 			SceneRenderer::ValidatePanorama(ResolveAsset(project.Root, scene.Environment.HDRI));
-		std::set<std::string> loaded;
+		std::map<std::string, std::set<std::string>> clips;
 		for (const auto& [id, entity] : scene.Entities)
 		{
-			if (entity.Mesh && loaded.insert(entity.Mesh->Source).second)
-				LoadModel(project.Root, entity.Mesh->Source);
+			if (const auto& mesh = entity.Mesh)
+			{
+				auto [model, added] = clips.try_emplace(mesh->Source);
+				if (added)
+				{
+					auto asset = LoadModel(project.Root, mesh->Source);
+					for (const auto& clip : asset.Rig.Clips)
+						model->second.insert(clip.Name);
+				}
+				if (!mesh->Animation.empty() && !model->second.contains(mesh->Animation))
+					throw std::runtime_error("Missing clip '" + mesh->Animation + "' on " + mesh->Source);
+			}
 			if (entity.Script)
 				requireFile(entity.Script->Source);
 			if (entity.Audio)
@@ -101,11 +112,11 @@ namespace Strata
 			staged.ScenePath = assets / scenePath;
 			ValidateAssets(staged, scene);
 			auto copy = scene;
-			Simulation smoke(copy, assets, false);
+			Simulation smoke(copy, assets, false, project.Seed);
 			smoke.Start();
 			smoke.Update(1.0f / 60.0f);
 			ValidateAssets(staged, copy);
-			for (auto name : { "Shaders", "Licenses" })
+			for (auto name : { "Shaders", "Licenses", "Fonts" })
 				fs::copy(project.Bin / name, stage / name, fs::copy_options::recursive);
 #ifdef _WIN32
 			fs::copy_file(project.Bin / "StrataPlayer.exe", stage / "Game.exe");

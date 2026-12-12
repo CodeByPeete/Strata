@@ -1,8 +1,12 @@
 #include "Application.h"
+#ifdef STRATA_EDITOR
+#include "Control.h"
+#endif
 #include "Platform/Graphics.h"
 #include "Renderer/SceneRenderer.h"
 #include "Scene/Serialization.h"
 #include "Simulation/Simulation.h"
+#include "Simulation/WaveRecorder.h"
 
 #include <nlohmann/json.hpp>
 #include <GLFW/glfw3.h>
@@ -10,6 +14,7 @@
 #include <charconv>
 #include <fstream>
 #include <iostream>
+#include <optional>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -90,6 +95,15 @@ namespace Strata
 		}
 	}
 
+	void LoadScene(Project& project, Scene& scene, std::string sceneName)
+	{
+		project.Root = fs::canonical(project.Root);
+		if (sceneName.empty())
+			sceneName = ReadJSON(ResolveAsset(project.Root, "Game.json")).at("Scene").get<std::string>();
+		project.ScenePath = ResolveAsset(project.Root, sceneName);
+		scene = Scene::Load(project.ScenePath);
+	}
+
 	int Main(int argc, char** argv)
 	{
 		Project project;
@@ -97,7 +111,7 @@ namespace Strata
 		project.Root = project.Bin / "Sandbox";
 #ifdef STRATA_EDITOR
 		fs::path patch, destination;
-		bool check = false, create = false;
+		bool check = false, create = false, rpc = false, mcp = false;
 #else
 		if (fs::exists(project.Bin / "Project"))
 			project.Root = project.Bin / "Project";
@@ -111,7 +125,11 @@ namespace Strata
 			if (std::getline(location, path))
 				project.Root = path;
 		}
+#ifdef STRATA_EDITOR
+		project.Examples = project.Root.parent_path();
+#endif
 		fs::path render, input;
+		std::optional<fs::path> audioOut;
 		std::string sceneName;
 		bool inspect = false;
 		int simulate = 0;
@@ -126,10 +144,13 @@ namespace Strata
 			};
 			if (option == "--help")
 			{
-				std::cout << "Strata [--project DIR] [--scene FILE] [--width N] [--height N] [--mute]\n"
-					"       [--simulate TICKS] [--input EVENTS.json] [--inspect] [--render PNG] [--frames N]\n"
+				std::cout << "Strata [--project DIR] [--scene FILE] [--width N] [--height N] [--seed N] [--mute]\n"
+					"       [--simulate TICKS] [--input EVENTS.json] [--audio-out MIX.wav]\n"
+					"       [--inspect] [--render PNG] [--frames N]\n"
 #ifdef STRATA_EDITOR
-					"       [--new] [--patch JSON_FILE] [--check] [--export NEW_DIR]\n"
+					"       [--new] [--patch JSON_FILE] [--check] [--export NEW_DIR] [--rpc | --mcp]\n"
+#else
+					"       [--host IPv4:PORT | --join IPv4:PORT] (trusted LAN only)\n"
 #endif
 					"Without a headless command, open a window. Paths to scenes are relative to the project.\n";
 				return 0;
@@ -138,9 +159,11 @@ namespace Strata
 			else if (option == "--scene") sceneName = next();
 			else if (option == "--width") project.Width = ParseNumber(next(), 8192);
 			else if (option == "--height") project.Height = ParseNumber(next(), 8192);
+			else if (option == "--seed") project.Seed = ParseNumber(next(), INT32_MAX);
 			else if (option == "--frames") project.Frames = ParseNumber(next(), 10000000);
 			else if (option == "--simulate") simulate = ParseNumber(next(), 10000000);
 			else if (option == "--input") input = next();
+			else if (option == "--audio-out") audioOut = next();
 			else if (option == "--inspect") inspect = true;
 			else if (option == "--render") render = next();
 			else if (option == "--mute") project.Audio = false;
@@ -149,6 +172,16 @@ namespace Strata
 			else if (option == "--export") destination = next();
 			else if (option == "--check") check = true;
 			else if (option == "--new") create = true;
+			else if (option == "--rpc") rpc = true;
+			else if (option == "--mcp") mcp = true;
+#else
+			else if (option == "--host" || option == "--join")
+			{
+				if (project.Multiplayer.Role != Network::Mode::Offline)
+					throw std::runtime_error("Specify only one of --host or --join");
+				auto role = option == "--host" ? Network::Mode::Host : Network::Mode::Join;
+				project.Multiplayer = Network::ParseEndpoint(role, next());
+			}
 #endif
 			else throw std::runtime_error("Unknown option " + option);
 		}
@@ -156,8 +189,15 @@ namespace Strata
 		if (!render.empty() && (render.extension() != ".png" || fs::is_symlink(render) ||
 			(fs::exists(render) && !fs::is_regular_file(render))))
 			throw std::runtime_error("--render requires a regular .png output path");
+		if (audioOut && (!simulate || audioOut->extension() != ".wav"))
+			throw std::runtime_error("--audio-out requires --simulate and a .wav output path");
+		if (project.Multiplayer.Role != Network::Mode::Offline && (simulate || inspect || !render.empty() || !input.empty()))
+			throw std::runtime_error("--host and --join require windowed play without headless commands");
 		auto events = ReadInput(input, simulate);
 #ifdef STRATA_EDITOR
+		if ((rpc || mcp) && (rpc == mcp || create || check || simulate || inspect || project.Frames ||
+			!destination.empty() || !patch.empty() || !render.empty()))
+			throw std::runtime_error("Use one control mode with --project, --scene, --seed, --width and --height only");
 		if (create)
 		{
 			if (fs::exists(project.Root))
@@ -178,25 +218,17 @@ namespace Strata
 			manifest.close();
 		}
 #endif
-		project.Root = fs::canonical(project.Root);
-		if (sceneName.empty())
-			sceneName = ReadJSON(ResolveAsset(project.Root, "Game.json")).at("Scene").get<std::string>();
-		project.ScenePath = ResolveAsset(project.Root, sceneName);
-		Scene scene = Scene::Load(project.ScenePath);
+		Scene scene;
+		LoadScene(project, scene, sceneName);
 		bool headless = inspect || simulate || !render.empty();
 #ifdef STRATA_EDITOR
+		if (rpc || mcp)
+			return RunControl(project, scene, mcp);
 		headless |= create || !patch.empty() || !destination.empty() || check;
 		if (!patch.empty())
 			scene = Deserialize(Serialize(scene).patch(ReadJSON(patch)));
 		if (check || !patch.empty())
-		{
-			ValidateAssets(project, scene);
-			Scene sandbox = scene;
-			Simulation smoke(sandbox, project.Root, false);
-			smoke.Start();
-			smoke.Update(2.0f / 60.0f);
-			ValidateAssets(project, sandbox);
-		}
+			CheckProject(project, scene);
 		if (!patch.empty())
 			scene.Save(project.ScenePath);
 		if (!destination.empty())
@@ -207,18 +239,24 @@ namespace Strata
 
 		if (simulate > 0)
 		{
-			Simulation simulation(scene, project.Root, false);
+			Simulation simulation(scene, project.Root, false, project.Seed);
 			simulation.Start();
 			auto event = events.begin();
-			for (int i = 0; i < simulate; i++)
+			auto advance = [&](int i)
 			{
 				while (event != events.end() && event->Tick == i)
 				{
 					simulation.SetKey(event->Key, event->Down);
 					++event;
 				}
-				simulation.Update(1.0f / 60.0f);
-			}
+				simulation.Step();
+				return simulation.GetOfflineAudio();
+			};
+			if (audioOut)
+				RecordWave(*audioOut, simulate, advance);
+			else
+				for (int i = 0; i < simulate; ++i)
+					advance(i);
 		}
 		if (!render.empty())
 		{
